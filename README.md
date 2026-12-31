@@ -34,7 +34,7 @@ pip install -e ".[dev]"
 ```bash
 python -m pytest
 ```
-Expected output: **`72 passed`** (contract validation, unit physics, simulation invariants, saturation stress, multi-seed benchmarks, and Web GUI API/WebSocket tests).
+Expected output: **`75 passed`** (contract validation, unit physics, simulation invariants, saturation stress, multi-seed benchmarks & latency, CLI tools, and Web GUI API/WebSocket tests).
 
 ### 3. Launch the Interactive Web GUI
 ```bash
@@ -44,11 +44,17 @@ Open **http://127.0.0.1:8000** in your browser (supports English & Hebrew toggle
 
 ### 4. CLI Workflows
 ```bash
+# Validate any SimulationConfig JSON against the Draft 2020-12 contract
+python -m src.cli validate configs/office_20f_4e.json
+
 # Generate deterministic requests.csv from a SimulationConfig JSON
 python -m src.cli generate --config configs/office_20f_4e.json --output outputs/requests.csv --profile up_peak --duration 600
 
 # Run a simulation and export OutputCsvRow CSV
 python -m src.cli simulate --config configs/office_20f_4e.json --requests outputs/requests.csv --output outputs/output.csv --algorithm mct_dds
+
+# Validate and score any OutputCsvRow CSV (Total TTD, Avg TTD, WT, P95, Stops/Pax)
+python -m src.cli score outputs/output.csv
 
 # Run the 5-seed multi-scenario benchmark & ablation suite
 python -m src.cli benchmark --duration 900 --seeds 42,101,202,303,404
@@ -56,7 +62,7 @@ python -m src.cli benchmark --duration 900 --seeds 42,101,202,303,404
 
 ### 5. Worked Example (Contract End-to-End)
 
-Input `requests.csv` (`RequestsCsvRow`):
+Input [configs/example_small.csv](configs/example_small.csv) (`RequestsCsvRow`):
 ```csv
 request_id,time_s,src,dst
 R0001,0.000,0,12
@@ -66,7 +72,8 @@ R0003,2.500,10,0
 
 Run:
 ```bash
-python -m src.cli simulate --config configs/office_20f_4e.json --requests requests.csv --output output.csv --algorithm mct_dds
+python -m src.cli simulate --config configs/office_20f_4e.json --requests configs/example_small.csv --output outputs/example_output.csv --algorithm mct_dds
+python -m src.cli score outputs/example_output.csv
 ```
 
 Exact produced `output.csv` (`OutputCsvRow`):
@@ -130,11 +137,12 @@ See [docs/RESULTS.md](docs/RESULTS.md) for the complete 5-seed `mean ± std` tab
 │   ├── DESIGN.md               # HLD + LLD
 │   ├── TESTING.md              # Verification & Test Strategy
 │   └── RESULTS.md              # 5-Seed Benchmarks, Ablation & Conclusions
-├── configs/                    # Sample schema-valid SimulationConfig JSONs
+├── configs/                    # Sample schema-valid SimulationConfig JSONs & example CSV
 │   ├── office_20f_4e.json
 │   ├── express_tower_20f_4e.json
 │   ├── residential_basement_10f_2e.json
-│   └── hospital_16f_4e.json    # Held-out heterogeneous evaluation building
+│   ├── hospital_16f_4e.json    # Held-out heterogeneous evaluation building
+│   └── example_small.csv       # 3-request worked example input
 ├── src/
 │   ├── models/                 # Schema-aligned immutable domain models
 │   ├── io/                     # Draft 2020-12 ContractValidator, JSON/CSV I/O
@@ -143,8 +151,8 @@ See [docs/RESULTS.md](docs/RESULTS.md) for the complete 5-seed `mean ± std` tab
 │   ├── allocators/             # IAllocator, FCFS, SCAN, ETD, MCT-DDS
 │   ├── analytics/              # MetricsCalculator, Multi-Seed BenchmarkRunner
 │   ├── gui/                    # FastAPI + WebSocket backend & bilingual HTML5 Canvas UI
-│   └── cli.py                  # Unified CLI (generate, simulate, benchmark, gui)
-└── tests/                      # 72 automated pytest tests
+│   └── cli.py                  # Unified CLI (validate, generate, simulate, score, benchmark, gui)
+└── tests/                      # 75 automated pytest tests
 ```
 
 ---

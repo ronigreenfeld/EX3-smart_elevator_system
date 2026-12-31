@@ -30,6 +30,7 @@ class BenchmarkRow:
     scenario: str
     allocator: str
     requests: int
+    total_ttd_s: float
     avg_ttd_s: float
     avg_wait_s: float
     p95_wait_s: float
@@ -38,6 +39,8 @@ class BenchmarkRow:
     stops_per_passenger: float
     total_stops: int
     wall_ms: float
+    avg_alloc_ms: float = 0.0
+    max_alloc_ms: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -56,6 +59,31 @@ class MultiSeedBenchmarkRow:
     stops_per_pax_mean: float
     stops_per_pax_std: float
     total_stops_mean: float
+    avg_alloc_ms_mean: float = 0.0
+    max_alloc_ms_max: float = 0.0
+
+
+class _TimedAllocatorWrapper:
+    """Lightweight proxy measuring per-call allocate() latency in milliseconds."""
+
+    def __init__(self, inner: IAllocator) -> None:
+        self._inner = inner
+        self.call_durations_ms: list[float] = []
+
+    def queue_policy(self):
+        return self._inner.queue_policy()
+
+    def initialize(self, config: SimulationConfig) -> None:
+        self._inner.initialize(config)
+
+    def allocate(self, request: Request, elevator_states):
+        t0 = time.perf_counter()
+        resp = self._inner.allocate(request, elevator_states)
+        self.call_durations_ms.append((time.perf_counter() - t0) * 1000.0)
+        return resp
+
+    def close(self) -> None:
+        self._inner.close()
 
 
 def default_allocator_factories() -> dict[str, Callable[[], IAllocator]]:
@@ -98,21 +126,25 @@ class BenchmarkRunner:
 
         for scenario in scenarios:
             for alloc_name, factory in factories.items():
-                allocator = factory()
+                timed_alloc = _TimedAllocatorWrapper(factory())
                 engine = SimulationEngine(
                     config=scenario.config,
-                    allocator=allocator,
+                    allocator=timed_alloc,
                     nominal_weight_kg=nominal_weight_kg,
                 )
                 t0 = time.perf_counter()
                 res = engine.run(scenario.requests)
                 wall_ms = (time.perf_counter() - t0) * 1000.0
                 m = res.metrics
+                durs = timed_alloc.call_durations_ms
+                avg_alloc = statistics.mean(durs) if durs else 0.0
+                max_alloc = max(durs) if durs else 0.0
                 rows.append(
                     BenchmarkRow(
                         scenario=scenario.name,
                         allocator=alloc_name,
                         requests=m.completed_requests,
+                        total_ttd_s=m.total_ttd_s,
                         avg_ttd_s=m.avg_ttd_s,
                         avg_wait_s=m.avg_wait_s,
                         p95_wait_s=m.p95_wait_s,
@@ -121,6 +153,8 @@ class BenchmarkRunner:
                         stops_per_passenger=m.stops_per_passenger,
                         total_stops=res.total_stops,
                         wall_ms=wall_ms,
+                        avg_alloc_ms=avg_alloc,
+                        max_alloc_ms=max_alloc,
                     )
                 )
         return rows
@@ -157,6 +191,8 @@ class BenchmarkRunner:
                 max_m, _ = _mean_std([r.max_wait_s for r in runs])
                 sp_m, sp_s = _mean_std([r.stops_per_passenger for r in runs])
                 ts_m, _ = _mean_std([float(r.total_stops) for r in runs])
+                alloc_m, _ = _mean_std([r.avg_alloc_ms for r in runs])
+                alloc_max = max(r.max_alloc_ms for r in runs)
                 summary.append(
                     MultiSeedBenchmarkRow(
                         scenario=name,
@@ -171,6 +207,8 @@ class BenchmarkRunner:
                         stops_per_pax_mean=sp_m,
                         stops_per_pax_std=sp_s,
                         total_stops_mean=ts_m,
+                        avg_alloc_ms_mean=alloc_m,
+                        max_alloc_ms_max=alloc_max,
                     )
                 )
         return summary

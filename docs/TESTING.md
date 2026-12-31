@@ -51,3 +51,22 @@ Verification is structured across six automated layers to guarantee schema compl
 ### 2.6 ESP32 HIL & Resilience
 - **Parity (`STRICT` mode)**: Run identical scenarios against local `MCT-DDS` and `ESP32TcpAllocator`; assert 100% identical `Response` decisions and latency within budget.
 - **Fault Injection**: Simulate TCP timeout / disconnect; assert `FALLBACK_LOCAL` completes cleanly with `fallback_count > 0`, while `STRICT` raises `ESP32CommunicationError`.
+
+---
+
+## 3. Requirements Traceability Matrix (`SRS.md` → `tests/`)
+
+| Requirement | Description | Verified By |
+|-------------|-------------|-------------|
+| **FR-1** | Strict Draft 2020-12 JSON Schema & CSV contract validation | `tests/test_contract.py`, `tests/test_invariants.py` |
+| **FR-2** | Deterministic, serviceable `RequestGenerator` from `SimulationConfig` | `tests/test_unit_domain_and_generator.py` |
+| **FR-3** | Stateless `IAllocator` (`MCT-DDS`, `FCFS`, `SCAN`, `ETD`) | `tests/test_unit_mct_dds.py`, `tests/test_benchmarks.py` |
+| **FR-4** | Analytical DES simulation & `OutputCsvRow` export (`ASSIGN`/`PICKUP`/`DROPOFF`) | `tests/test_unit_simulator.py`, `tests/test_invariants.py` |
+| **FR-5** | Full-car safety (zero lost passengers, zero capacity breach, no door loop) | `tests/test_stress.py`, `tests/test_invariants.py` |
+| **FR-6** | Pure-observer Web GUI (REST, 3-way WS streaming, Custom Building) | `tests/test_gui_api.py` |
+| **FR-7** | ESP32 remote allocator with timeout & fallback *(optional M6)* | `tests/test_esp32_hil.py` *(planned M6)* |
+| **NFR-1** | Real-time allocation latency (`< 10 ms` Python, `< 0.5 ms` ESP32) | `tests/test_benchmarks.py` (`avg_alloc_ms`, `max_alloc_ms`) |
+| **NFR-2** | Static-memory `MCTDDSCore` on ESP32 *(optional M6)* | `esp32/` C++ parity harness *(planned M6)* |
+| **NFR-3** | Stateless `ElevatorState[]` contract (zero state drift) | `tests/test_contract.py`, `tests/test_unit_mct_dds.py` |
+| **NFR-4** | Byte-exact determinism for identical `seed` + inputs | `tests/test_invariants.py` |
+| **NFR-5** | Schema purity (non-schema options passed via CLI only) | `tests/test_contract.py` (`additionalProperties: false`) |

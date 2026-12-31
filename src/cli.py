@@ -12,9 +12,9 @@ from src.allocators import (
     MCTDDSAllocator,
     SCANAllocator,
 )
-from src.analytics import BenchmarkRunner, BenchmarkScenario
+from src.analytics import BenchmarkRunner, BenchmarkScenario, MetricsCalculator
 from src.generator import RequestGenerator, TrafficProfile
-from src.io import ConfigLoader, OutputCsvWriter, RequestsCsvIO
+from src.io import ConfigLoader, ContractValidator, OutputCsvWriter, RequestsCsvIO
 from src.simulator import SimulationEngine
 
 
@@ -54,9 +54,32 @@ def _cmd_simulate(args: argparse.Namespace) -> None:
     m = res.metrics
     print(
         f"[{args.algorithm}] Completed={m.completed_requests} | "
-        f"Avg TTD={m.avg_ttd_s:.2f}s | Avg WT={m.avg_wait_s:.2f}s | "
-        f"P95 WT={m.p95_wait_s:.2f}s | Max WT={m.max_wait_s:.2f}s | "
+        f"Total TTD={m.total_ttd_s:.2f}s | Avg TTD={m.avg_ttd_s:.2f}s | "
+        f"Avg WT={m.avg_wait_s:.2f}s | P95 WT={m.p95_wait_s:.2f}s | "
+        f"Max WT={m.max_wait_s:.2f}s | Stops/Pax={m.stops_per_passenger:.2f} | "
         f"Stops={res.total_stops} -> {args.output}"
+    )
+
+
+def _cmd_validate(args: argparse.Namespace) -> None:
+    cfg = ConfigLoader.load(args.config, validate=True, validator=ContractValidator())
+    b = cfg.building
+    print(
+        f"VALID SimulationConfig: '{b.name}' "
+        f"({len(b.floors)} floors [{b.floors.min_floor()}..{b.floors.max_floor()}], "
+        f"{len(b.elevators)} elevators, seed={cfg.seed})"
+    )
+
+
+def _cmd_score(args: argparse.Namespace) -> None:
+    rows = OutputCsvWriter.read(args.output_csv, validate=True, validator=ContractValidator())
+    m = MetricsCalculator.compute(rows)
+    print(
+        f"VALID OutputCsvRow ({len(rows)} rows) | Completed={m.completed_requests} | "
+        f"Total TTD={m.total_ttd_s:.2f}s | Avg TTD={m.avg_ttd_s:.2f}s | "
+        f"Avg WT={m.avg_wait_s:.2f}s | P95 WT={m.p95_wait_s:.2f}s | "
+        f"Max WT={m.max_wait_s:.2f}s | Avg Ride={m.avg_ride_s:.2f}s | "
+        f"Stops/Pax={m.stops_per_passenger:.2f}"
     )
 
 
@@ -112,6 +135,14 @@ def main(argv: list[str] | None = None) -> None:
     p_gui.add_argument("--host", default="127.0.0.1")
     p_gui.add_argument("--port", type=int, default=8000)
     p_gui.set_defaults(func=_cmd_gui)
+
+    p_val = sub.add_parser("validate", help="Validate a SimulationConfig JSON against schema")
+    p_val.add_argument("config", help="Path to SimulationConfig JSON")
+    p_val.set_defaults(func=_cmd_validate)
+
+    p_score = sub.add_parser("score", help="Validate and compute KPIs for an OutputCsvRow CSV")
+    p_score.add_argument("output_csv", help="Path to output CSV file")
+    p_score.set_defaults(func=_cmd_score)
 
     args = parser.parse_args(argv)
     args.func(args)

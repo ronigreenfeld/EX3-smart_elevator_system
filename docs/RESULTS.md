@@ -89,6 +89,8 @@
    - Evaluated with zero retuning on an unseen heterogeneous hospital fleet (3 fast cars + 1 slow bed elevator), `MCT-DDS` cuts `Avg TTD` by **15.0% vs. ETD** (where selfish ETD degrades below SCAN) and **6.0% vs. SCAN**, while halving intermediate stops (`1.54` vs. `3.25`) and reducing `Max WT` by **33.5%**.
 6. **Cross-Simulator Queue-Policy Sensitivity (`FIFO` Execution)**:
    - Running `MCT-DDS` (which models LOOK routing internally) against an external simulator enforcing raw `FIFO` queues yields `539.80 ± 56.45 s` vs. `532.61 ± 57.90 s` for `FCFS` (statistically indistinguishable within `±57s` std). This empirically confirms our `IQueuePolicy` architectural rule: the allocator's internal routing model must match the car's physical stop-ordering policy.
+7. **Real-Time Latency Verification (`NFR-1: < 10 ms`)**:
+   - Measured across all 5 seeds of `Office Up-Peak` (~1,700 `allocate()` calls): `MCT-DDS` averages **`0.062 ms`** per call (worst-case peak **`0.38 ms`**), over **160× faster** than the `10 ms` Python budget (`ETD`: `0.047 ms`, `SCAN`: `0.008 ms`, `FCFS`: `0.005 ms`).
 
 ---
 

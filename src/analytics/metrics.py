@@ -14,6 +14,7 @@ class SimulationMetrics:
     """Aggregated performance KPIs for a simulation run."""
 
     completed_requests: int
+    total_ttd_s: float
     avg_ttd_s: float
     avg_wait_s: float
     p95_wait_s: float
@@ -86,6 +87,7 @@ class MetricsCalculator:
         if n == 0:
             return SimulationMetrics(
                 completed_requests=0,
+                total_ttd_s=0.0,
                 avg_ttd_s=0.0,
                 avg_wait_s=0.0,
                 p95_wait_s=0.0,
@@ -96,9 +98,11 @@ class MetricsCalculator:
             )
 
         waits_sorted = sorted(waits)
+        total_ttd = sum(ttds)
         return SimulationMetrics(
             completed_requests=n,
-            avg_ttd_s=sum(ttds) / n,
+            total_ttd_s=total_ttd,
+            avg_ttd_s=total_ttd / n,
             avg_wait_s=sum(waits) / n,
             p95_wait_s=MetricsCalculator._percentile(waits_sorted, 0.95),
             max_wait_s=waits_sorted[-1],
