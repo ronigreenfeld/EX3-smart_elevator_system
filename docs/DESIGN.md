@@ -132,11 +132,11 @@ sequenceDiagram
 │   ├── io/                     # ContractValidator, ConfigLoader, CSV I/O
 │   ├── generator/              # RequestGenerator
 │   ├── simulator/              # Kinematics, ElevatorCar, SimulationEngine
-│   ├── allocators/             # IAllocator, FCFS, SCAN, ETD, MCT-DDS, ESP32TcpAllocator
+│   ├── allocators/             # IAllocator, FCFS, SCAN, ETD, MCT-DDS (+ ESP32TcpAllocator planned M6)
 │   ├── analytics/              # MetricsCalculator, BenchmarkRunner
 │   ├── gui/                    # FastAPI + WebSocket + HTML5 Canvas
 │   └── cli.py                  # Unified CLI entry point
-├── esp32/                      # C++ Arduino/PlatformIO firmware
+├── esp32/                      # C++ Arduino/PlatformIO firmware (planned M6)
 └── tests/                      # pytest suite
 ```
 
@@ -244,7 +244,7 @@ classDiagram
 
     class MCTDDSAllocator {
         +nominal_weight_kg: float
-        +estimate_etas(spec: ElevatorSpec, start_floor: int, start_time_s: float, queue: list~int~) list~float~
+        +weight_by_persons: bool
         +score_elevator(spec: ElevatorSpec, state: ElevatorState, request: Request, force_after_first: bool) float
     }
 
@@ -263,7 +263,7 @@ classDiagram
         +queue: list~int~
         +onboard: list~Passenger~
         +waiting_assigned: list~Passenger~
-        +assign_passenger(passenger: Passenger, now_s: float) None
+        +assign_passenger(passenger: Passenger, now_s: float) bool
         +position_and_velocity(now_s: float) tuple~float, float~
         +next_committable_floor(now_s: float) int
         +to_state(now_s: float) ElevatorState

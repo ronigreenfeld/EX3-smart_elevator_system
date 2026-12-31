@@ -12,14 +12,7 @@ End-to-end real-time **Destination Dispatch System (DDS)** for multi-story build
 - **Analytical Discrete-Event Simulator (DES)**: Exact triangular/trapezoidal kinematics, braking commit-point (`Next Committable Floor`), stochastic `boarding_time_s` sampling, hard person & weight capacity enforcement, and local/express floor zoning.
 - **Strict JSON Schema Compliance**: 100% aligned with Draft 2020-12 contract ([schemas/shared_class_contract.schema.json](schemas/shared_class_contract.schema.json)) across `SimulationConfig`, `RequestsCsvRow`, `ElevatorState`, `Response`, and `OutputCsvRow`.
 - **Interactive Bilingual Web GUI (EN / עברית)**: Pure-observer FastAPI + WebSocket + HTML5 Canvas visualizer featuring a **3-way algorithm race**, live progress bars, destination-badged waiting queues, live incremental KPIs, hover tooltips, quick presets, and a dynamic **Custom Building Builder + JSON Export**.
-- **Comprehensive Test Suite**: 71 automated `pytest` tests covering JSON Schema contracts, unit physics, simulation invariants, saturation stress, multi-seed benchmarks, and Web GUI API/WebSocket streaming.
-
----
-
-## Simulator & Visualizer
-
-- **Analytical DES Simulator**: Models multi-story buildings with heterogeneous or zoned elevator fleets (local/express ranges, negative basement floors, non-contiguous floor lists). Each trip uses exact triangular/trapezoidal velocity profiles, braking commit-point physics (`Next Committable Floor`), seeded stochastic boarding times (`boarding_time_s`), and hard person/weight capacity limits.
-- **Live 3-Way Web Visualizer**: Streams pure `FrameSnapshot` telemetry over WebSocket (`FastAPI` + `HTML5 Canvas`) with zero simulation logic on the client. Displays real-time elevator motion, door-wing opening/boarding states, express skip zones, destination-numbered waiting passengers colored by assigned car, live race progress bars, incremental KPIs, and an interactive Custom Building builder with JSON export.
+- **Comprehensive Test Suite**: 75 automated `pytest` tests covering JSON Schema contracts, unit physics, simulation invariants, saturation stress, multi-seed benchmarks & latency, CLI tools, and Web GUI API/WebSocket streaming.
 
 ---
 
@@ -94,7 +87,7 @@ R0002,20.417,0,12,E2,DROPOFF,12
 
 ## Benchmark Results & Conclusions
 
-Evaluated over **5 independent seeds** (`42, 101, 202, 303, 404`, `900 s` per run) across four traffic regimes (`MCT-DDS` vs. `FCFS`, `SCAN`, and selfish `ETD`):
+Evaluated over **5 independent seeds** (`42, 101, 202, 303, 404`, `900 s` per run) across five benchmark scenarios (`MCT-DDS` vs. `FCFS`, `SCAN`, and selfish `ETD`):
 
 | Scenario | MCT-DDS Avg TTD | vs. FCFS | vs. SCAN | vs. ETD | Intermediate Stops/Pax (vs. SCAN) |
 |----------|-----------------|----------|----------|---------|-----------------------------------|
@@ -119,7 +112,7 @@ See [docs/RESULTS.md](docs/RESULTS.md) for the complete 5-seed `mean ± std` tab
 |----------|-------|
 | [docs/SRS.md](docs/SRS.md) | Statement of Work, optimization problem formulation, kinematics, FR/NFRs, and `MCT-DDS` algorithm specification |
 | [docs/DESIGN.md](docs/DESIGN.md) | Software Design Document — **Part A: High-Level Design (HLD)** & **Part B: Low-Level Design (LLD)** |
-| [docs/TESTING.md](docs/TESTING.md) | 6-layer verification strategy (Contract, Unit, Invariants, Stress, Benchmarks & Ablation, HIL) |
+| [docs/TESTING.md](docs/TESTING.md) | 7-layer verification strategy (Contract, Unit, Invariants, Stress, Benchmarks & Latency, GUI API/WS, optional HIL) |
 | [docs/RESULTS.md](docs/RESULTS.md) | 5-seed quantitative benchmark results, ablation analysis, trade-offs, and conclusions |
 | [schemas/shared_class_contract.schema.json](schemas/shared_class_contract.schema.json) | Authoritative Draft 2020-12 JSON Schema contract |
 

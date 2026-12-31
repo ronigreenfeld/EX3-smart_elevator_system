@@ -1,7 +1,7 @@
 # Testing & Verification Strategy
 **Smart Elevator Destination Dispatch System**
 
-Verification is structured across six automated layers to guarantee schema compliance, physical correctness, quantitative allocator superiority, and hardware parity.
+Verification is structured across seven automated layers to guarantee schema compliance, physical correctness, quantitative allocator superiority, GUI streaming integrity, and optional hardware parity.
 
 ---
 
@@ -43,9 +43,9 @@ Verification is structured across six automated layers to guarantee schema compl
 - **Saturation Burst**: 100 lobby calls within 10 seconds — verifies waiting-passenger retry without loss or capacity breach.
 - **Weight-Bound Car**: `max_persons = 10`, `max_weight_kg = 300` (caps at 4 passengers of `75 kg`).
 
-### 2.5 Benchmarks & Ablation
-- Evaluate `FCFS`, `SCAN`, `ETD`, and `MCT-DDS` across 4 profiles: `Office Up-Peak`, `Office Down-Peak`, `Inter-Floor`, and `Mixed Express Tower`.
-- Track `Avg TTD`, `Avg WT`, `P95 WT`, `Max WT`, `Avg Ride`, and `Stops/Passenger`.
+### 2.5 Benchmarks, Latency (`NFR-1`) & Ablation
+- Evaluate `FCFS`, `SCAN`, `ETD`, and `MCT-DDS` across 5 scenarios: `Office Up-Peak`, `Office Down-Peak`, `Office Inter-Floor`, `Express Mixed`, and `Hospital Held-Out` (heterogeneous unseen fleet).
+- Track `Total TTD`, `Avg TTD`, `Avg WT`, `P95 WT`, `Max WT`, `Avg Ride`, `Stops/Passenger`, and per-call `allocate()` latency (`avg_alloc_ms < 10 ms` per `NFR-1`).
 - Run controlled **Ablation Study** comparing `persons`-weighted marginal delay vs. uniform $n_k = 1$, and evaluating any optional extension (e.g., Up-Peak sectoring) before inclusion.
 
 ### 2.6 ESP32 HIL & Resilience
