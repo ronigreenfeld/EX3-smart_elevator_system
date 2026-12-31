@@ -110,7 +110,7 @@ For a moving car at continuous position $y_e(t)$ and velocity $v(t)$, minimum br
 
 ### 3.2 Non-Functional Requirements
 - **NFR-1 (Latency)**: Single allocation $< 10\text{ ms}$ in Python, $< 0.5\text{ ms}$ on ESP32.
-- **NFR-2 (Embedded Footprint)**: Static memory only on ESP32 (zero `malloc`/`new`, $< 16\text{ KB}$ RAM).
+- **NFR-2 (Embedded Footprint)**: `MCTDDSCore` (the allocation algorithm) uses strictly static fixed-size arrays (zero `malloc`/`new`, $< 16\text{ KB}$ RAM). The ESP32 TCP/JSON transport layer uses ArduinoJson v7 (`JsonDocument`) with a bounded `8192 B` RX line buffer and explicit `DeserializationError::NoMemory` handling.
 - **NFR-3 (Zero State Drift)**: Allocators hold no mutable simulation state; every call receives a fresh `ElevatorState[]` snapshot.
 - **NFR-4 (Determinism)**: Identical `seed` + inputs produce byte-identical `output.csv`.
 - **NFR-5 (Contract Purity)**: Non-schema runtime options (algorithm, duration, traffic profile, ESP32 host/port/timeout/fallback) are passed exclusively via CLI flags.
@@ -129,8 +129,14 @@ For a moving car at continuous position $y_e(t)$ and velocity $v(t)$, minimum br
 3. **Virtual LOOK Insertion**: Insert `(src, dst)` into a copy of `queue` starting from `floor` ($f_{\text{commit}}$) in directional LOOK order, merging duplicate stops in the same sweep (0 added stops when co-located).
 4. **Exact Marginal Cost Scoring**: Using $\tau_e(\Delta f)$ and expected dwell $\hat{D}_e = t^{\text{open}}_e + \mu_e + t^{\text{close}}_e$ (or $+\mu_e$ for a merged stop):
    - New passenger TTD: $T_{\text{new}}(e) = \text{ETA}^{\text{after}}(\text{dst}) - \text{time\_s}$.
-   - Passenger-weighted marginal delay on existing stops (using `persons` from `ElevatorState`, no double-counting bonus):
-     $$w_{\text{stop}}(e) = \max\!\left(1,\; \frac{\text{persons}_e}{|Q^{\text{before}}_e|}\right), \qquad \Delta T_{\text{existing}}(e) = \sum_{k \in Q^{\text{before}}_e} w_{\text{stop}}(e) \cdot \big(\text{ETA}^{\text{after}}_k - \text{ETA}^{\text{before}}_k\big)$$
+   - Passenger-weighted marginal delay on existing stops (using `persons` from `ElevatorState`, guarded against $|Q^{\text{before}}_e| = 0$):
+     $$
+     \Delta T_{\text{existing}}(e) =
+     \begin{cases}
+     0 & \text{if } |Q^{\text{before}}_e| = 0 \\[6pt]
+     \displaystyle\sum_{k \in Q^{\text{before}}_e} \max\!\left(1,\; \frac{\text{persons}_e}{|Q^{\text{before}}_e|}\right) \cdot \big(\text{ETA}^{\text{after}}_k - \text{ETA}^{\text{before}}_k\big) & \text{if } |Q^{\text{before}}_e| > 0
+     \end{cases}
+     $$
    - Total score: $\text{Score}(e, r) = T_{\text{new}}(e) + \Delta T_{\text{existing}}(e)$.
 5. **Selection & Deterministic Tie-Breaking**: $e^* = \arg\min_e \text{Score}(e, r)$; tie-break by shorter `len(queue)` → smaller $|f_{\text{commit}} - \text{src}|$ → lexicographical `elevator_id`.
 

@@ -32,8 +32,8 @@ Verification is structured across six automated layers to guarantee schema compl
 
 ### 2.3 Simulation Invariants (Verified on Every Allocator)
 1. **Passenger Conservation**: Every input `request_id` yields **exactly 3** output rows: `ASSIGN`, `PICKUP`, `DROPOFF`.
-2. **Causal & Spatial Consistency**: Same `elevator_id` across all 3 rows; $t_{\text{ASSIGN}} \le t_{\text{PICKUP}} < t_{\text{DROPOFF}}$; `floor == src` at `PICKUP`; `floor == dst` at `DROPOFF`; `src, dst ∈ F_e`.
-3. **Hard Capacity**: `persons <= max_persons` and `load_kg <= max_weight_kg` at every tick.
+2. **Causal & Spatial Consistency**: Same `elevator_id` across all 3 rows; $t_{\text{ASSIGN}} \le t_{\text{PICKUP}} < t_{\text{DROPOFF}}$; `floor == src` at `ASSIGN` and `PICKUP`; `floor == dst` at `DROPOFF`; `src, dst ∈ F_e`.
+3. **Hard Capacity & Non-Negativity**: `0 <= persons <= max_persons` and `0.0 <= load_kg <= max_weight_kg` at every event (catches double-dropoff and overflow bugs).
 4. **Determinism**: Identical `seed` + `requests.csv` produce byte-identical `output.csv`.
 
 ### 2.4 Edge-Case & Stress Scenarios

@@ -8,9 +8,11 @@
 # Part A: High-Level Design (HLD)
 
 ## 1. Architectural Principles
-1. **Simulator–Allocator Decoupling**: The PC simulator is the single source of physical truth (continuous motion, stochastic boarding times, capacity enforcement). Allocators implement a **stateless** `IAllocator` interface (`Request + ElevatorState[] -> Response`), making local Python allocators and remote ESP32 hardware interchangeable with zero state drift.
-2. **Contract-First Validation**: All JSON configs, CSV files, and wire payloads are validated against `schemas/shared_class_contract.schema.json` (Draft 2020-12).
-3. **Deterministic Reproducibility**: Independent RNG streams seeded from `SimulationConfig.seed` isolate traffic generation from simulator boarding-time sampling.
+1. **Simulator–Allocator Decoupling**: The PC simulator is the single source of physical truth (analytical segment motion, stochastic boarding times, capacity enforcement). Allocators implement a **stateless** `IAllocator` interface (`Request + ElevatorState[] -> Response`), making local Python allocators and remote ESP32 hardware interchangeable with zero state drift.
+2. **Discrete-Event Simulation (DES) + Analytical Kinematics**: The simulator advances via a priority-queue event loop (`heapq`) at exact event timestamps (`REQUEST_ARRIVAL`, `CAR_ARRIVAL`, `DOOR_OPENED`, `BOARDING_DONE`, `DOOR_CLOSED`) with zero numerical integration overshoot. Continuous `position(t)` and `velocity(t)` are evaluated analytically on demand for $f_{\text{commit}}$ and GUI frame sampling.
+3. **Shared Queue Policy (`IQueuePolicy`)**: Both `ElevatorCar` and allocators share the exact same `IQueuePolicy` (`FIFOQueuePolicy` for `FCFS`, `LOOKQueuePolicy` for `SCAN`/`ETD`/`MCT-DDS`/`ESP32`), preventing baseline distortion and eliminating route-prediction drift.
+4. **Contract-First Validation**: All JSON configs, CSV files, and wire payloads are validated against `schemas/shared_class_contract.schema.json` (Draft 2020-12).
+5. **Deterministic Reproducibility**: Independent RNG streams seeded from `SimulationConfig.seed` isolate traffic generation from simulator boarding-time sampling.
 
 ## 2. Component Architecture
 
@@ -29,13 +31,15 @@ flowchart TB
         MODELS --> GEN --> REQCSV
     end
 
-    subgraph CoreSim["3. PC Simulation Engine (Python)"]
-        ENGINE["SimulationEngine"]
-        KIN["Kinematics & Commit-Point Physics"]
+    subgraph CoreSim["3. PC Simulation Engine (Python DES)"]
+        ENGINE["SimulationEngine (Priority-Queue DES)"]
+        KIN["Analytical Kinematics & Commit-Point"]
+        QPOL["IQueuePolicy (FIFO / LOOK)"]
         CAR["ElevatorCar State Machines"]
         EXPORTER["OutputCsvWriter (OutputCsvRow)"]
         ENGINE --> KIN
         ENGINE --> CAR
+        CAR --> QPOL
         ENGINE --> EXPORTER
     end
 
@@ -54,8 +58,8 @@ flowchart TB
     end
 
     subgraph ESP["5. ESP32 Controller (C++ / Wi-Fi TCP)"]
-        WIFI["TCP NDJSON Server"]
-        ESPCORE["MCT-DDS Core (Static Memory)"]
+        WIFI["TCP NDJSON Server (ArduinoJson v7, 8KB RX)"]
+        ESPCORE["MCT-DDS Core (Static Arrays, Zero Heap)"]
         WIFI <--> ESPCORE
     end
 
@@ -87,24 +91,25 @@ sequenceDiagram
     participant OUT as OutputCsvWriter
 
     SIM->>ALG: initialize(SimulationConfig)
-    loop Every tick dt (time_s)
-        REQ-->>SIM: Request(request_id, time_s, src, dst)
-        SIM->>CAR: to_state(time_s) [floor = f_commit]
+    loop Next exact event in DES priority queue
+        REQ-->>SIM: REQUEST_ARRIVAL at exact time_s
+        SIM->>CAR: to_state(time_s) [analytical pos -> f_commit]
         CAR-->>SIM: ElevatorState[]
         SIM->>ALG: allocate(Request, ElevatorState[])
         ALG-->>SIM: Response(request_id, elevator_id)
-        SIM->>CAR: assign_passenger(elevator_id, Passenger)
+        SIM->>CAR: assign_passenger(elevator_id, Passenger) [via IQueuePolicy]
         SIM->>OUT: record(ASSIGN, floor=src, time_s)
-        SIM->>CAR: step(dt, time_s)
-        CAR-->>SIM: PICKUP / DROPOFF events
+        Note over SIM,CAR: Exact analytical CAR_ARRIVAL / DOOR_OPENED / BOARDING_DONE / DOOR_CLOSED
+        CAR-->>SIM: PICKUP / DROPOFF events at exact timestamps
         SIM->>OUT: record(PICKUP/DROPOFF)
     end
 ```
 
 ### 3.2 PC ↔ ESP32 Protocol (Stateless NDJSON over TCP)
-1. **Startup (`INIT`)**: PC sends static elevator specs (`id`, `floors`, capacities, kinematics, door timings, `boarding_time_s.mean`). ESP32 replies `{"status":"OK"}\n`.
-2. **Per-Call (`ALLOCATE`)**: PC sends `{"type":"ALLOCATE","request":<Request>,"elevator_states":[<ElevatorState>,...]}\n`. ESP32 replies `<Response>\n` (`{"request_id":"...","elevator_id":"..."}\n`).
-3. **Resilience (`timeout_ms = 500`)**:
+1. **Framing & Partial-Read Handling**: Every message is a single UTF-8 JSON line terminated by `\n` (NDJSON). Both `ESP32TcpAllocator` (Python deadline-bounded loop reading until `\n`) and `TcpJsonServer` (ESP32 `8192 B` RX line buffer with overflow guard) accumulate partial TCP packets until `\n`.
+2. **Startup (`INIT`)**: PC sends static elevator specs (`id`, `floors`, capacities, kinematics, door timings, `boarding_time_s.mean`). ESP32 replies `{"status":"OK"}\n`.
+3. **Per-Call (`ALLOCATE`)**: PC sends `{"type":"ALLOCATE","request":<Request>,"elevator_states":[<ElevatorState>,...]}\n`. ESP32 replies `<Response>\n` (`{"request_id":"...","elevator_id":"..."}\n`).
+4. **Resilience (`timeout_ms = 500`)**:
    - `FALLBACK_LOCAL` (default for GUI/interactive runs): logs warning, increments `fallback_count`, delegates to local `MCTDDSAllocator` so UI never freezes.
    - `STRICT` (default for HIL tests): raises `ESP32CommunicationError` immediately.
 
@@ -220,8 +225,17 @@ classDiagram
         +floor: int
     }
 
+    class IQueuePolicy {
+        <<interface>>
+        +insert(start_floor: int, queue: list~int~, src: int, dst: int, force_after_first: bool) list~int~
+    }
+
+    class FIFOQueuePolicy
+    class LOOKQueuePolicy
+
     class IAllocator {
         <<interface>>
+        +queue_policy() IQueuePolicy
         +initialize(config: SimulationConfig) None
         +allocate(request: Request, elevator_states: list~ElevatorState~) Response
         +close() None
@@ -229,7 +243,6 @@ classDiagram
 
     class MCTDDSAllocator {
         +nominal_weight_kg: float
-        +insert_look(start_floor: int, queue: list~int~, src: int, dst: int, force_after_first: bool) list~int~
         +estimate_etas(spec: ElevatorSpec, start_floor: int, start_time_s: float, queue: list~int~) list~float~
         +score_elevator(spec: ElevatorSpec, state: ElevatorState, request: Request, force_after_first: bool) float
     }
@@ -244,24 +257,22 @@ classDiagram
 
     class ElevatorCar {
         +spec: ElevatorSpec
-        +position: float
-        +velocity: float
+        +queue_policy: IQueuePolicy
         +status: CarStatus
         +queue: list~int~
         +onboard: list~Passenger~
         +waiting_assigned: list~Passenger~
-        +assign_passenger(passenger: Passenger) None
-        +step(dt_s: float, now_s: float, rng: Random) list~OutputCsvRow~
-        +next_committable_floor() int
+        +assign_passenger(passenger: Passenger, now_s: float) None
+        +position_and_velocity(now_s: float) tuple~float, float~
+        +next_committable_floor(now_s: float) int
         +to_state(now_s: float) ElevatorState
     }
 
     class SimulationEngine {
         +config: SimulationConfig
         +allocator: IAllocator
-        +dt_s: float
         +nominal_weight_kg: float
-        +run(requests: list~Request~, on_tick: Callable | None) SimulationResult
+        +run(requests: list~Request~, sample_dt_s: float | None, on_frame: Callable | None) SimulationResult
     }
 
     SimulationConfig *-- BuildingSpec
@@ -269,13 +280,17 @@ classDiagram
     BuildingSpec *-- ElevatorSpec
     ElevatorSpec *-- FloorSet
     ElevatorSpec *-- BoardingTimeSpec
+    IQueuePolicy <|.. FIFOQueuePolicy
+    IQueuePolicy <|.. LOOKQueuePolicy
     IAllocator <|.. FCFSAllocator
     IAllocator <|.. SCANAllocator
     IAllocator <|.. ETDAllocator
     IAllocator <|.. MCTDDSAllocator
     IAllocator <|.. ESP32TcpAllocator
+    IAllocator --> IQueuePolicy
     ESP32TcpAllocator o-- IAllocator : fallback
     SimulationEngine *-- ElevatorCar
+    ElevatorCar --> IQueuePolicy
     SimulationEngine --> IAllocator
     SimulationEngine --> SimulationConfig
 ```
@@ -286,18 +301,19 @@ classDiagram
 stateDiagram-v2
     [*] --> IDLE
     IDLE --> MOVING : queue non-empty & next_stop != floor
-    IDLE --> DOOR_OPENING : queue non-empty & next_stop == floor
-    MOVING --> DOOR_OPENING : reached next_stop (v == 0)
-    DOOR_OPENING --> BOARDING : elapsed >= door_open_s
-    BOARDING --> DOOR_CLOSING : alighting & boarding complete
-    DOOR_CLOSING --> IDLE : elapsed >= door_close_s & queue empty
-    DOOR_CLOSING --> MOVING : elapsed >= door_close_s & queue non-empty
+    IDLE --> DOOR_OPENING : queue non-empty & next_stop == floor & has_servable_pax
+    MOVING --> DOOR_OPENING : CAR_ARRIVAL at next_stop (v == 0)
+    DOOR_OPENING --> BOARDING : DOOR_OPENED (elapsed == door_open_s)
+    BOARDING --> DOOR_CLOSING : BOARDING_DONE (alighting & boarding complete)
+    DOOR_CLOSING --> IDLE : DOOR_CLOSED & queue empty
+    DOOR_CLOSING --> DOOR_OPENING : DOOR_CLOSED & next_stop == floor & has_servable_pax
+    DOOR_CLOSING --> MOVING : DOOR_CLOSED & next_stop != floor
 ```
 
-**Boarding Rules**:
+**Boarding & Full-Car Loop Prevention Rules**:
 1. Alight all `onboard` passengers with `dst == current_floor` first (emit `DROPOFF`, release `persons` & `load_kg`).
 2. Board `waiting_assigned` passengers with `src == current_floor` in FIFO order while `persons + 1 <= max_persons` and `load_kg + weight_kg <= max_weight_kg` (emit `PICKUP`, accumulate sampled `boarding_time_s`).
-3. Any waiting passenger blocked by capacity remains in `waiting_assigned`, and `src` is re-queued for the car's next visit.
+3. If waiting passengers remain at `current_floor` due to capacity, `current_floor` is **not** left at the head of `queue` (preventing an infinite open/close loop); it is deferred **after the next dropoff stop** so the car departs (`MOVING`), unloads, and returns.
 
 ## 7. Public Interfaces & Parameters
 
@@ -317,14 +333,15 @@ stateDiagram-v2
 - `RequestGenerator(config: SimulationConfig)`: `generate(duration_s: float = 1800.0, profile: str | None = None, rate_per_min: float | None = None) -> list[Request]`.
 
 ### `src/simulator/`
-- `Kinematics`: `travel_time(delta_floors, max_speed, accel) -> float`, `braking_distance(velocity, accel) -> float`, `next_committable_floor(pos, velocity, accel, floor_set, target_floor=None) -> int`.
-- `ElevatorCar(spec: ElevatorSpec)`: `assign_passenger(passenger)`, `step(dt_s, now_s, rng) -> list[OutputCsvRow]`, `next_committable_floor() -> int`, `to_state(now_s) -> ElevatorState`.
-- `SimulationEngine(config, allocator, dt_s=0.1, nominal_weight_kg=75.0)`: `run(requests, on_tick=None) -> SimulationResult`.
+- `Kinematics`: `travel_time(delta_floors, max_speed, accel) -> float`, `braking_distance(velocity, accel) -> float`, `position_and_velocity(start_floor, target_floor, elapsed_s, max_speed, accel) -> tuple[float, float]`, `next_committable_floor(pos, velocity, accel, floor_set, target_floor=None) -> int`.
+- `IQueuePolicy` (`FIFOQueuePolicy`, `LOOKQueuePolicy`): `insert(start_floor, queue, src, dst, force_after_first=False) -> list[int]`.
+- `ElevatorCar(spec: ElevatorSpec, queue_policy: IQueuePolicy)`: `assign_passenger(passenger, now_s)`, `position_and_velocity(now_s)`, `next_committable_floor(now_s) -> int`, `to_state(now_s) -> ElevatorState`.
+- `SimulationEngine(config, allocator, nominal_weight_kg=75.0)`: priority-queue DES `run(requests, sample_dt_s=None, on_frame=None) -> SimulationResult`.
 
 ### `src/allocators/`
-- `IAllocator` (ABC): `initialize(config)`, `allocate(request, elevator_states) -> Response`, `close()`.
-- `FCFSAllocator`, `SCANAllocator`, `ETDAllocator`, `MCTDDSAllocator(nominal_weight_kg=75.0)`.
-- `ESP32TcpAllocator(host, port=5000, timeout_ms=500, fallback_mode="FALLBACK_LOCAL", fallback_allocator=None)`.
+- `IAllocator` (ABC): `queue_policy() -> IQueuePolicy`, `initialize(config)`, `allocate(request, elevator_states) -> Response`, `close()`.
+- `FCFSAllocator` (`FIFOQueuePolicy`), `SCANAllocator` (`LOOKQueuePolicy`), `ETDAllocator` (`LOOKQueuePolicy`), `MCTDDSAllocator(nominal_weight_kg=75.0)` (`LOOKQueuePolicy`).
+- `ESP32TcpAllocator(host, port=5000, timeout_ms=500, fallback_mode="FALLBACK_LOCAL", fallback_allocator=None)` (`LOOKQueuePolicy`).
 
 ### `src/analytics/` & `src/gui/`
 - `MetricsCalculator.compute(output_rows) -> SimulationMetrics`.
@@ -332,7 +349,9 @@ stateDiagram-v2
 - `SimulationServer`: `GET /`, `GET /api/configs`, `POST /api/benchmark`, `WS /ws/simulate`.
 
 ### `esp32/` (Embedded C++)
-- Static bounds (`MAX_ELEVATORS = 12`, `MAX_FLOORS = 64`, `MAX_QUEUE = 64`), zero heap allocation.
-- `MCTDDSCore::init(const ElevatorSpecFixed* specs, int count)`
-- `MCTDDSCore::allocate(const RequestFixed& req, const ElevatorStateFixed* states, int count) const -> ResponseFixed`
-- `TcpJsonServer`: NDJSON parser/serializer using `StaticJsonDocument`.
+- **Core Allocator (`MCTDDSCore`)**: Strictly static fixed-size arrays (zero `malloc`/`new`):
+  - `MAX_ELEVATORS = 12`, `MAX_FLOORS = 64`, `MAX_QUEUE = 64`.
+  - Floor representation (never indexed by raw floor number, supporting negative basements and high-rise floors): `struct FloorSetFixed { bool is_range; int min_floor; int max_floor; int floors[MAX_FLOORS]; int floor_count; bool serves(int floor) const; };`.
+  - `MCTDDSCore::init(const ElevatorSpecFixed* specs, int count)`
+  - `MCTDDSCore::allocate(const RequestFixed& req, const ElevatorStateFixed* states, int count) const -> ResponseFixed`
+- **Transport (`TcpJsonServer`)**: Uses **ArduinoJson v7** (`JsonDocument`, bounded by an `8192 B` RX line buffer with `\n` framing, partial-read accumulation, and explicit `DeserializationError::NoMemory` handling).
