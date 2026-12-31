@@ -1,0 +1,39 @@
+{
+  "seed": 7,
+  "building": {
+    "name": "Cedar Residences",
+    "floors": [-2, -1, 0, 1, 2, 4, 5, 6, 7, 8],
+    "metadata": {
+      "building_type": "residential",
+      "lobby_floor": 0,
+      "occupants": 180,
+      "notes": "Non-contiguous floor set with 2 basement levels and skipped floor 3"
+    },
+    "elevators": [
+      {
+        "id": "R1",
+        "floors": [-2, -1, 0, 1, 2, 4, 5, 6, 7, 8],
+        "initial_floor": 0,
+        "max_weight_kg": 450,
+        "max_persons": 6,
+        "door_open_s": 2.2,
+        "door_close_s": 2.2,
+        "max_speed_floors_per_s": 1.5,
+        "acceleration_floors_per_s2": 0.8,
+        "boarding_time_s": { "mean": 1.5, "std": 0.4, "min": 0.6 }
+      },
+      {
+        "id": "R2",
+        "floors": [0, 1, 2, 4, 5, 6, 7, 8],
+        "initial_floor": 4,
+        "max_weight_kg": 300,
+        "max_persons": 6,
+        "door_open_s": 2.2,
+        "door_close_s": 2.2,
+        "max_speed_floors_per_s": 1.5,
+        "acceleration_floors_per_s2": 0.8,
+        "boarding_time_s": { "mean": 1.5, "std": 0.4, "min": 0.6 }
+      }
+    ]
+  }
+}
