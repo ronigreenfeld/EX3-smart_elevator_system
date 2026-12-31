@@ -49,7 +49,7 @@ def test_gui_websocket_streams_pure_frame_snapshots() -> None:
                 "profile": "mixed",
                 "duration_s": 120.0,
                 "rate_per_min": 18.0,
-                "algorithms": ["mct_dds", "scan"],
+                "algorithms": ["scan", "etd", "mct_dds"],
                 "sample_dt_s": 0.5,
                 "autoplay": False,
             }
@@ -58,8 +58,8 @@ def test_gui_websocket_streams_pure_frame_snapshots() -> None:
         assert init_msg["type"] == "init"
         assert init_msg["building"]["name"] == "Apex Express Tower"
         assert init_msg["total_frames"] > 1
-        # Final run summaries sent ONCE in init (not duplicated in every frame)
-        assert len(init_msg["summaries"]) == 2
+        # Final run summaries sent ONCE in init for all 3 algorithms
+        assert len(init_msg["summaries"]) == 3
         assert "metrics" in init_msg["summaries"][0]
 
         frame0 = ws.receive_json()
@@ -67,10 +67,11 @@ def test_gui_websocket_streams_pure_frame_snapshots() -> None:
         assert frame0["frame_index"] == 0
         assert "sim_time_s" in frame0
         assert "final_metrics" not in frame0["panels"][0]
-        assert len(frame0["panels"]) == 2
-        assert frame0["panels"][0]["algorithm"] == "mct_dds"
-        assert frame0["panels"][1]["algorithm"] == "scan"
+        assert len(frame0["panels"]) == 3
+        assert [p["algorithm"] for p in frame0["panels"]] == ["scan", "etd", "mct_dds"]
         assert len(frame0["panels"][0]["frame"]["cars"]) == 4
+        assert "waiting_details_by_floor" in frame0["panels"][0]["frame"]
+        assert "live_metrics" in frame0["panels"][0]["frame"]
 
         # Step forward
         ws.send_json({"cmd": "step"})

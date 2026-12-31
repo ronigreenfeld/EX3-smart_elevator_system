@@ -53,6 +53,7 @@ def _make_allocator(key: str) -> IAllocator:
 
 
 def _serialize_frame(frame: FrameSnapshot) -> dict[str, Any]:
+    details = frame.waiting_details_by_floor or {}
     return {
         "time_s": round(frame.time_s, 3),
         "cars": [
@@ -70,8 +71,19 @@ def _serialize_frame(frame: FrameSnapshot) -> dict[str, Any]:
             for c in frame.cars
         ],
         "waiting_by_floor": {str(fl): eids for fl, eids in frame.waiting_by_floor.items()},
+        "waiting_details_by_floor": {
+            str(fl): [{"elevator_id": eid, "dst": dst} for eid, dst in items]
+            for fl, items in details.items()
+        },
         "completed_count": frame.completed_count,
         "total_requests": frame.total_requests,
+        "live_metrics": {
+            "avg_ttd_s": round(frame.live_avg_ttd_s, 2),
+            "avg_wait_s": round(frame.live_avg_wait_s, 2),
+            "p95_wait_s": round(frame.live_p95_wait_s, 2),
+            "stops_per_passenger": round(frame.live_stops_per_pax, 2),
+            "total_stops": frame.live_total_stops,
+        },
     }
 
 
@@ -107,7 +119,9 @@ class StartSimCommand(BaseModel):
     profile: str = "up_peak"
     duration_s: float = Field(default=300.0, gt=0, le=3600)
     rate_per_min: float = Field(default=24.0, gt=0, le=120)
-    algorithms: list[str] = Field(default_factory=lambda: ["mct_dds", "scan"], min_length=1, max_length=2)
+    algorithms: list[str] = Field(
+        default_factory=lambda: ["scan", "etd", "mct_dds"], min_length=1, max_length=3
+    )
     sample_dt_s: float = Field(default=0.25, ge=0.05, le=1.0)
     autoplay: bool = True
 

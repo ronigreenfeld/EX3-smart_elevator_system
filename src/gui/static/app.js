@@ -13,30 +13,41 @@ const CAR_PALETTE = [
   "#f97316",
 ];
 
+const ALGO_COLORS = {
+  fcfs: "#f87171",
+  scan: "#38bdf8",
+  etd: "#fbbf24",
+  mct_dds_uniform: "#2dd4bf",
+  mct_dds: "#4ade80",
+};
+
 const PRESETS = {
   office_up: {
     config_name: "office_20f_4e.json",
     profile: "up_peak",
     duration_s: 300,
     rate_per_min: 24,
-    algoA: "mct_dds",
-    algoB: "scan",
+    algoA: "scan",
+    algoB: "etd",
+    algoC: "mct_dds",
   },
   express_mixed: {
     config_name: "express_tower_20f_4e.json",
     profile: "mixed",
     duration_s: 300,
     rate_per_min: 24,
-    algoA: "mct_dds",
-    algoB: "etd",
+    algoA: "fcfs",
+    algoB: "scan",
+    algoC: "mct_dds",
   },
   basement_burst: {
     config_name: "residential_basement_10f_2e.json",
     profile: "burst",
     duration_s: 300,
     rate_per_min: 20,
-    algoA: "mct_dds",
-    algoB: "fcfs",
+    algoA: "fcfs",
+    algoB: "etd",
+    algoC: "mct_dds",
   },
 };
 
@@ -49,7 +60,8 @@ const I18N = {
     rate: "Calls / min",
     algoA: "Algorithm A",
     algoB: "Compare B",
-    noneSingle: "None (Single View)",
+    algoC: "Compare C",
+    noneSlot: "None",
     run: "Run",
     play: "Play",
     pause: "Pause",
@@ -61,9 +73,10 @@ const I18N = {
     connected: "Connected",
     disconnected: "Disconnected",
     presetsLabel: "Presets:",
-    presetOffice: "Office Up-Peak",
-    presetExpress: "Express Tower",
-    presetBasement: "Basement Rush",
+    presetOffice: "Office Up-Peak (3-Way)",
+    presetExpress: "Express Tower (3-Way)",
+    presetBasement: "Basement Rush (3-Way)",
+    liveMetrics: "Live Metrics (Completed So Far)",
     finalSummary: "Final Run Summary",
     kpiTtd: "Avg TTD",
     kpiWt: "Avg WT",
@@ -74,7 +87,7 @@ const I18N = {
     statRide: (n) => `Ride ${n}`,
     statDone: (done, total) => `Done ${done}/${total}`,
     doneAtFmt: (t) => `✓ Finished @ ${t.toFixed(1)}s`,
-    legendWaiting: "Waiting (color = car)",
+    legendWaiting: "Waiting (num = target floor)",
     legendSolid: "Moving / Idle",
     legendOpen: "Doors open",
     legendTick: "Served floor",
@@ -83,6 +96,7 @@ const I18N = {
     ttPax: "Passengers",
     ttQueue: "Queue",
     ttEmpty: "Empty",
+    ttFloorQueue: (fl) => `Floor ${fl} Waiting Queue`,
     errorPrefix: "Simulation error: ",
     langToggleLabel: "עברית",
     profiles: {
@@ -107,8 +121,9 @@ const I18N = {
     duration: "משך (שניות)",
     rate: "קריאות / דקה",
     algoA: "אלגוריתם א'",
-    algoB: "השוואה (ב')",
-    noneSingle: "ללא (תצוגה בודדת)",
+    algoB: "השוואה ב'",
+    algoC: "השוואה ג'",
+    noneSlot: "ללא",
     run: "הרץ",
     play: "הפעל",
     pause: "השהה",
@@ -120,10 +135,11 @@ const I18N = {
     connected: "מחובר",
     disconnected: "מנותק",
     presetsLabel: "תרחישים:",
-    presetOffice: "שיא בוקר — משרדים",
-    presetExpress: "מגדל אקספרס",
-    presetBasement: "עומס מרתפים",
-    finalSummary: "סיכום ריצה מלאה",
+    presetOffice: "שיא בוקר (מרוץ 3)",
+    presetExpress: "מגדל אקספרס (מרוץ 3)",
+    presetBasement: "עומס מרתפים (מרוץ 3)",
+    liveMetrics: "מדדים בזמן אמת (עד כה)",
+    finalSummary: "סיכום ריצה סופי",
     kpiTtd: "זמן כולל (TTD)",
     kpiWt: "המתנה ממוצעת",
     kpiP95: "המתנה P95",
@@ -133,7 +149,7 @@ const I18N = {
     statRide: (n) => `בנסיעה ${n}`,
     statDone: (done, total) => `הושלמו ${done}/${total}`,
     doneAtFmt: (t) => `✓ הסתיים ב-${t.toFixed(1)}s`,
-    legendWaiting: "ממתין (צבע = מעלית)",
+    legendWaiting: "ממתין (מספר = קומת יעד)",
     legendSolid: "בתנועה / פנוי",
     legendOpen: "דלתות פתוחות",
     legendTick: "קומה משורתת",
@@ -142,6 +158,7 @@ const I18N = {
     ttPax: "נוסעים",
     ttQueue: "תור עצירות",
     ttEmpty: "ריק",
+    ttFloorQueue: (fl) => `ממתינים בקומה ${fl}`,
     errorPrefix: "שגיאת סימולציה: ",
     langToggleLabel: "EN",
     profiles: {
@@ -173,6 +190,7 @@ let totalFrames = 0;
 let carColors = {};
 let isPlaying = false;
 let panelNodes = [];
+let raceNodes = [];
 
 const cfgSelect = document.getElementById("cfgSelect");
 const profileSelect = document.getElementById("profileSelect");
@@ -180,6 +198,7 @@ const durationInput = document.getElementById("durationInput");
 const rateInput = document.getElementById("rateInput");
 const algoASelect = document.getElementById("algoASelect");
 const algoBSelect = document.getElementById("algoBSelect");
+const algoCSelect = document.getElementById("algoCSelect");
 const runBtn = document.getElementById("runBtn");
 const langToggleBtn = document.getElementById("langToggleBtn");
 const playPauseBtn = document.getElementById("playPauseBtn");
@@ -190,6 +209,7 @@ const timelineSlider = document.getElementById("timelineSlider");
 const clockLabel = document.getElementById("clockLabel");
 const speedSelect = document.getElementById("speedSelect");
 const connBadge = document.getElementById("connBadge");
+const raceBar = document.getElementById("raceBar");
 const panelsGrid = document.getElementById("panelsGrid");
 const carTooltip = document.getElementById("carTooltip");
 
@@ -199,6 +219,10 @@ function t(key) {
 
 function algoLabel(algoKey, fallback) {
   return I18N[currentLang].algorithms[algoKey] || fallback || algoKey;
+}
+
+function algoColor(algoKey) {
+  return ALGO_COLORS[algoKey] || "#38bdf8";
 }
 
 function profileLabel(profileKey) {
@@ -238,22 +262,24 @@ function populateDropdownLabels() {
     .join("");
   profileSelect.value = prevProfile;
 
-  const prevAlgoA = algoASelect.value || "mct_dds";
-  const prevAlgoB = algoBSelect.dataset.initialized ? algoBSelect.value : "scan";
+  const prevAlgoA = algoASelect.value || "scan";
+  const prevAlgoB = algoBSelect.dataset.initialized ? algoBSelect.value : "etd";
+  const prevAlgoC = algoCSelect.dataset.initialized ? algoCSelect.value : "mct_dds";
   const algoEntries = Object.entries(apiOptions.algorithms);
-
-  algoASelect.innerHTML = algoEntries
+  const optsHtml = algoEntries
     .map(([k, v]) => `<option value="${k}">${algoLabel(k, v)}</option>`)
     .join("");
+
+  algoASelect.innerHTML = optsHtml;
   algoASelect.value = prevAlgoA;
 
-  algoBSelect.innerHTML =
-    `<option value="">${t("noneSingle")}</option>` +
-    algoEntries
-      .map(([k, v]) => `<option value="${k}">${algoLabel(k, v)}</option>`)
-      .join("");
+  algoBSelect.innerHTML = `<option value="">${t("noneSlot")}</option>${optsHtml}`;
   algoBSelect.value = prevAlgoB;
   algoBSelect.dataset.initialized = "1";
+
+  algoCSelect.innerHTML = `<option value="">${t("noneSlot")}</option>${optsHtml}`;
+  algoCSelect.value = prevAlgoC;
+  algoCSelect.dataset.initialized = "1";
 }
 
 function applyLanguage() {
@@ -277,12 +303,18 @@ function applyLanguage() {
     if (summary) {
       node.titleEl.textContent = algoLabel(summary.algorithm, summary.label);
     }
-    node.kpiHeaderEl.textContent = t("finalSummary");
     node.kpiLabels.ttd.textContent = t("kpiTtd");
     node.kpiLabels.wt.textContent = t("kpiWt");
     node.kpiLabels.p95.textContent = t("kpiP95");
     node.kpiLabels.sp.textContent = t("kpiSp");
     node.kpiLabels.stops.textContent = t("kpiStops");
+  });
+
+  raceNodes.forEach((rnode, idx) => {
+    const summary = runSummaries[idx];
+    if (summary) {
+      rnode.labelEl.textContent = algoLabel(summary.algorithm, summary.label);
+    }
   });
 
   if (lastFrameMsg) {
@@ -297,9 +329,11 @@ function sendCmd(payload) {
 }
 
 function startCurrentSimulation() {
-  const algos = [algoASelect.value];
-  if (algoBSelect.value && algoBSelect.value !== algoASelect.value) {
-    algos.push(algoBSelect.value);
+  const algos = [];
+  for (const val of [algoASelect.value, algoBSelect.value, algoCSelect.value]) {
+    if (val && !algos.includes(val)) {
+      algos.push(val);
+    }
   }
   sendCmd({
     cmd: "start",
@@ -351,21 +385,8 @@ function connectWS() {
       buildingMeta.elevators.forEach((e, idx) => {
         carColors[e.id] = CAR_PALETTE[idx % CAR_PALETTE.length];
       });
+      ensureRaceBar(runSummaries);
       ensurePanels(runSummaries);
-      runSummaries.forEach((summary, idx) => {
-        const node = panelNodes[idx];
-        const m = summary.metrics;
-        node.kpis.ttd.textContent = `${m.avg_ttd_s.toFixed(1)}s`;
-        node.kpis.wt.textContent = `${m.avg_wait_s.toFixed(1)}s`;
-        node.kpis.p95.textContent = `${m.p95_wait_s.toFixed(1)}s`;
-        node.kpis.sp.textContent = m.stops_per_passenger.toFixed(2);
-        node.kpis.stops.textContent = String(summary.total_stops);
-        Object.values(node.kpis).forEach((el) => el.classList.remove("winner"));
-        Object.values(node.kpiDeltas).forEach((el) => {
-          el.textContent = "";
-        });
-      });
-      highlightKpiWinners(runSummaries);
       timelineSlider.max = Math.max(0, totalFrames - 1);
       timelineSlider.value = 0;
       timelineSlider.disabled = false;
@@ -382,26 +403,57 @@ function connectWS() {
   };
 }
 
-function highlightKpiWinners(summaries) {
-  if (summaries.length !== 2 || panelNodes.length !== 2) return;
-  const pairs = [
-    ["ttd", summaries[0].metrics.avg_ttd_s, summaries[1].metrics.avg_ttd_s],
-    ["wt", summaries[0].metrics.avg_wait_s, summaries[1].metrics.avg_wait_s],
-    ["p95", summaries[0].metrics.p95_wait_s, summaries[1].metrics.p95_wait_s],
-    ["sp", summaries[0].metrics.stops_per_passenger, summaries[1].metrics.stops_per_passenger],
-    ["stops", summaries[0].total_stops, summaries[1].total_stops],
-  ];
-  for (const [key, v0, v1] of pairs) {
-    if (Math.abs(v0 - v1) < 0.005) continue;
-    const winIdx = v0 < v1 ? 0 : 1;
-    const winVal = winIdx === 0 ? v0 : v1;
-    const loseVal = winIdx === 0 ? v1 : v0;
+function ensureRaceBar(summaries) {
+  if (!summaries || summaries.length < 2) {
+    raceBar.hidden = true;
+    raceBar.innerHTML = "";
+    raceNodes = [];
+    return;
+  }
+  raceBar.hidden = false;
+  raceBar.innerHTML = "";
+  raceNodes = summaries.map((s) => {
+    const col = algoColor(s.algorithm);
+    const item = document.createElement("div");
+    item.className = "race-item";
+    item.innerHTML = `
+      <div class="race-item-head">
+        <span class="race-label" style="color:${col}">${algoLabel(s.algorithm, s.label)}</span>
+        <span class="race-pct mono ltr-inline">0%</span>
+      </div>
+      <div class="race-track">
+        <div class="race-fill" style="background:${col}"></div>
+      </div>
+    `;
+    raceBar.appendChild(item);
+    return {
+      labelEl: item.querySelector(".race-label"),
+      pctEl: item.querySelector(".race-pct"),
+      fillEl: item.querySelector(".race-fill"),
+    };
+  });
+}
+
+function highlightWinnersAcrossPanels(valuesByKey) {
+  panelNodes.forEach((node) => {
+    Object.values(node.kpis).forEach((el) => el.classList.remove("winner"));
+    Object.values(node.kpiDeltas).forEach((el) => {
+      el.textContent = "";
+    });
+  });
+
+  if (panelNodes.length < 2) return;
+
+  for (const [key, vals] of Object.entries(valuesByKey)) {
+    const minVal = Math.min(...vals);
+    const maxVal = Math.max(...vals);
+    if (maxVal - minVal < 0.005 || minVal <= 0) continue;
+    const winIdx = vals.indexOf(minVal);
     panelNodes[winIdx].kpis[key].classList.add("winner");
-    if (loseVal > 0) {
-      const pct = Math.round(((loseVal - winVal) / loseVal) * 100);
-      if (pct >= 1) {
-        panelNodes[winIdx].kpiDeltas[key].textContent = `-${pct}%`;
-      }
+    // Show improvement vs the worst (baseline) panel
+    const pct = Math.round(((maxVal - minVal) / maxVal) * 100);
+    if (pct >= 1) {
+      panelNodes[winIdx].kpiDeltas[key].textContent = `-${pct}%`;
     }
   }
 }
@@ -411,32 +463,54 @@ function attachCanvasTooltip(node) {
     const rect = node.canvas.getBoundingClientRect();
     const mx = evt.clientX - rect.left;
     const my = evt.clientY - rect.top;
-    const hit = (node.carHitboxes || []).find(
+
+    // 1. Check elevator car hitboxes
+    const hitCar = (node.carHitboxes || []).find(
       (b) => mx >= b.x - 4 && mx <= b.x + b.w + 4 && my >= b.y - 4 && my <= b.y + b.h + 4
     );
-    if (!hit) {
-      carTooltip.hidden = true;
+    if (hitCar) {
+      const c = hitCar.car;
+      const color = carColors[c.elevator_id] || "#38bdf8";
+      const queueStr = c.queue.length ? c.queue.join(" → ") : t("ttEmpty");
+      carTooltip.innerHTML = `
+        <div class="tt-head">
+          <span style="color:${color}">${c.elevator_id}</span>
+          <span class="mono">${hitCar.rangeLabel}</span>
+        </div>
+        <div class="tt-row"><span>${t("ttStatus")}</span><strong>${c.status}</strong></div>
+        <div class="tt-row"><span>${t("ttPax")}</span><strong>${c.persons} / ${c.max_persons}</strong></div>
+        <div class="tt-row"><span>${t("ttLoad")}</span><strong>${c.load_kg.toFixed(0)} / ${c.max_weight_kg} kg</strong></div>
+        <div class="tt-row"><span>${t("ttQueue")}</span><strong class="ltr-inline">${queueStr}</strong></div>
+      `;
+      positionTooltip(evt);
       return;
     }
-    const c = hit.car;
-    const color = carColors[c.elevator_id] || "#38bdf8";
-    const queueStr = c.queue.length ? c.queue.join(" → ") : t("ttEmpty");
-    carTooltip.innerHTML = `
-      <div class="tt-head">
-        <span style="color:${color}">${c.elevator_id}</span>
-        <span class="mono">${hit.rangeLabel}</span>
-      </div>
-      <div class="tt-row"><span>${t("ttStatus")}</span><strong>${c.status}</strong></div>
-      <div class="tt-row"><span>${t("ttPax")}</span><strong>${c.persons} / ${c.max_persons}</strong></div>
-      <div class="tt-row"><span>${t("ttLoad")}</span><strong>${c.load_kg.toFixed(0)} / ${c.max_weight_kg} kg</strong></div>
-      <div class="tt-row"><span>${t("ttQueue")}</span><strong class="ltr-inline">${queueStr}</strong></div>
-    `;
-    const pad = 14;
-    const left = Math.min(window.innerWidth - 210, evt.clientX + pad);
-    const top = Math.min(window.innerHeight - 130, evt.clientY + pad);
-    carTooltip.style.left = `${Math.max(8, left)}px`;
-    carTooltip.style.top = `${Math.max(8, top)}px`;
-    carTooltip.hidden = false;
+
+    // 2. Check floor waiting-queue hitboxes
+    const hitWait = (node.waitHitboxes || []).find(
+      (b) => mx >= b.x && mx <= b.x + b.w && my >= b.y && my <= b.y + b.h
+    );
+    if (hitWait && hitWait.items.length) {
+      const rowsHtml = hitWait.items
+        .slice(0, 8)
+        .map(
+          (item) =>
+            `<div class="tt-row"><span style="color:${carColors[item.elevator_id] || "#e2e8f0"}">${item.elevator_id}</span><strong>→ F${item.dst}</strong></div>`
+        )
+        .join("");
+      const extra =
+        hitWait.items.length > 8
+          ? `<div class="tt-row"><span>+${hitWait.items.length - 8} more</span><strong></strong></div>`
+          : "";
+      carTooltip.innerHTML = `
+        <div class="tt-head"><span>${t("ttFloorQueue")(hitWait.floor)}</span></div>
+        ${rowsHtml}${extra}
+      `;
+      positionTooltip(evt);
+      return;
+    }
+
+    carTooltip.hidden = true;
   });
 
   node.canvas.addEventListener("mouseleave", () => {
@@ -444,21 +518,32 @@ function attachCanvasTooltip(node) {
   });
 }
 
+function positionTooltip(evt) {
+  const pad = 14;
+  const left = Math.min(window.innerWidth - 210, evt.clientX + pad);
+  const top = Math.min(window.innerHeight - 150, evt.clientY + pad);
+  carTooltip.style.left = `${Math.max(8, left)}px`;
+  carTooltip.style.top = `${Math.max(8, top)}px`;
+  carTooltip.hidden = false;
+}
+
 function ensurePanels(panels) {
   if (panelNodes.length === panels.length) {
     panels.forEach((p, idx) => {
       panelNodes[idx].titleEl.textContent = algoLabel(p.algorithm, p.label);
+      panelNodes[idx].titleEl.style.color = algoColor(p.algorithm);
     });
     return;
   }
 
   panelsGrid.innerHTML = "";
   panelNodes = panels.map((p) => {
+    const col = algoColor(p.algorithm);
     const card = document.createElement("div");
     card.className = "sim-panel";
     card.innerHTML = `
       <div class="panel-header">
-        <span class="panel-title">${algoLabel(p.algorithm, p.label)}</span>
+        <span class="panel-title" style="color:${col}">${algoLabel(p.algorithm, p.label)}</span>
         <div class="panel-live-stats">
           <span class="stat-pill wait" data-s="wait">-</span>
           <span class="stat-pill ride" data-s="ride">-</span>
@@ -468,7 +553,7 @@ function ensurePanels(panels) {
       <div class="canvas-wrap">
         <canvas></canvas>
       </div>
-      <div class="kpi-header">${t("finalSummary")}</div>
+      <div class="kpi-header">${t("liveMetrics")}</div>
       <div class="kpi-strip">
         <div class="kpi"><span class="kpi-label" data-kl="ttd">${t("kpiTtd")}</span><span class="kpi-val-row"><span class="kpi-val" data-k="ttd">-</span><span class="kpi-delta" data-d="ttd"></span></span></div>
         <div class="kpi"><span class="kpi-label" data-kl="wt">${t("kpiWt")}</span><span class="kpi-val-row"><span class="kpi-val" data-k="wt">-</span><span class="kpi-delta" data-d="wt"></span></span></div>
@@ -489,6 +574,7 @@ function ensurePanels(panels) {
       kpiHeaderEl: card.querySelector(".kpi-header"),
       canvas: card.querySelector("canvas"),
       carHitboxes: [],
+      waitHitboxes: [],
       kpiLabels: {
         ttd: card.querySelector('[data-kl="ttd"]'),
         wt: card.querySelector('[data-kl="wt"]'),
@@ -528,9 +614,13 @@ function renderFrameMessage(msg) {
 
   ensurePanels(msg.panels);
 
+  const allDone = msg.panels.every((p) => p.done);
+  const kpiMatrix = { ttd: [], wt: [], p95: [], sp: [], stops: [] };
+
   msg.panels.forEach((panel, idx) => {
     const node = panelNodes[idx];
     const f = panel.frame;
+    const summary = runSummaries[idx];
     const waitingNow = Object.values(f.waiting_by_floor || {}).reduce(
       (acc, arr) => acc + arr.length,
       0
@@ -547,15 +637,57 @@ function renderFrameMessage(msg) {
       node.stats.done.classList.remove("finished");
     }
 
+    // Update live race progress bar
+    if (raceNodes[idx]) {
+      const pct = f.total_requests > 0 ? Math.round((f.completed_count / f.total_requests) * 100) : 0;
+      raceNodes[idx].fillEl.style.width = `${pct}%`;
+      raceNodes[idx].pctEl.textContent = panel.done
+        ? `100% (${Number(panel.elapsed_sim_s).toFixed(0)}s)`
+        : `${pct}% (${f.completed_count}/${f.total_requests})`;
+    }
+
+    // Live incremental KPIs while running; exact final summary once panel completes
+    const useFinal = panel.done && summary;
+    node.kpiHeaderEl.textContent = useFinal ? t("finalSummary") : t("liveMetrics");
+
+    const m = useFinal ? summary.metrics : f.live_metrics;
+    const stopsVal = useFinal ? summary.total_stops : f.live_metrics.total_stops;
+    const hasData = useFinal || f.completed_count > 0;
+
+    node.kpis.ttd.textContent = hasData ? `${m.avg_ttd_s.toFixed(1)}s` : "-";
+    node.kpis.wt.textContent = hasData ? `${m.avg_wait_s.toFixed(1)}s` : "-";
+    node.kpis.p95.textContent = hasData ? `${m.p95_wait_s.toFixed(1)}s` : "-";
+    node.kpis.sp.textContent = hasData ? m.stops_per_passenger.toFixed(2) : "-";
+    node.kpis.stops.textContent = String(stopsVal);
+
+    if (allDone && summary) {
+      kpiMatrix.ttd.push(summary.metrics.avg_ttd_s);
+      kpiMatrix.wt.push(summary.metrics.avg_wait_s);
+      kpiMatrix.p95.push(summary.metrics.p95_wait_s);
+      kpiMatrix.sp.push(summary.metrics.stops_per_passenger);
+      kpiMatrix.stops.push(summary.total_stops);
+    }
+
     drawBuildingCanvas(node, buildingMeta, f);
   });
+
+  if (allDone && kpiMatrix.ttd.length === msg.panels.length) {
+    highlightWinnersAcrossPanels(kpiMatrix);
+  } else {
+    panelNodes.forEach((node) => {
+      Object.values(node.kpis).forEach((el) => el.classList.remove("winner"));
+      Object.values(node.kpiDeltas).forEach((el) => {
+        el.textContent = "";
+      });
+    });
+  }
 }
 
 function drawBuildingCanvas(node, meta, frame) {
   const canvas = node.canvas;
   const dpr = window.devicePixelRatio || 1;
   const rect = canvas.getBoundingClientRect();
-  const w = Math.max(320, rect.width);
+  const w = Math.max(300, rect.width);
   const h = Math.max(420, rect.height);
   if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
     canvas.width = Math.round(w * dpr);
@@ -572,17 +704,18 @@ function drawBuildingCanvas(node, meta, frame) {
 
   const padTop = 38;
   const padBottom = 22;
-  const floorLabelW = 42;
-  const waitZoneW = 92;
+  const floorLabelW = 36;
+  const waitZoneW = 104;
   const shaftAreaX = floorLabelW + waitZoneW;
-  const shaftAreaW = w - shaftAreaX - 16;
+  const shaftAreaW = w - shaftAreaX - 12;
   const usableH = h - padTop - padBottom;
 
   const yForFloor = (fl) => padTop + usableH * (1 - (fl - minF) / span);
   const rowH = Math.min(24, Math.max(12, usableH / Math.max(1, floors.length)));
 
-  // Floor lines and labels
-  ctx.font = "11px ui-monospace, monospace";
+  node.waitHitboxes = [];
+
+  // Floor lines, labels, and destination-badged waiting passengers
   ctx.textBaseline = "middle";
   for (const fl of floors) {
     const y = yForFloor(fl);
@@ -591,34 +724,53 @@ function drawBuildingCanvas(node, meta, frame) {
     ctx.lineWidth = isLobby ? 1.5 : 1;
     ctx.beginPath();
     ctx.moveTo(floorLabelW, y);
-    ctx.lineTo(w - 12, y);
+    ctx.lineTo(w - 10, y);
     ctx.stroke();
 
+    ctx.font = "11px ui-monospace, monospace";
     ctx.fillStyle = isLobby ? "#38bdf8" : "#64748b";
     ctx.textAlign = "right";
-    ctx.fillText(isLobby ? `L${fl}` : `${fl}`, floorLabelW - 8, y);
+    ctx.fillText(isLobby ? `L${fl}` : `${fl}`, floorLabelW - 6, y);
 
-    // Waiting passengers assigned at this floor (colored by elevator_id)
-    const waiting = frame.waiting_by_floor[String(fl)] || [];
-    const maxDots = 10;
-    const shown = waiting.slice(0, maxDots);
-    shown.forEach((eid, idx) => {
-      ctx.fillStyle = carColors[eid] || "#e2e8f0";
+    // Waiting passengers with destination floor number inside each circle
+    const details =
+      (frame.waiting_details_by_floor && frame.waiting_details_by_floor[String(fl)]) || [];
+    if (details.length > 0) {
+      node.waitHitboxes.push({
+        x: floorLabelW,
+        y: y - 8,
+        w: waitZoneW,
+        h: 16,
+        floor: fl,
+        items: details,
+      });
+    }
+    const maxBadges = 6;
+    const shown = details.slice(0, maxBadges);
+    shown.forEach((item, idx) => {
+      const bx = floorLabelW + 10 + idx * 14;
+      const col = carColors[item.elevator_id] || "#e2e8f0";
+      ctx.fillStyle = col;
       ctx.beginPath();
-      ctx.arc(floorLabelW + 10 + idx * 7.5, y, 3, 0, Math.PI * 2);
+      ctx.arc(bx, y, 6.2, 0, Math.PI * 2);
       ctx.fill();
+      ctx.fillStyle = "#0b1120";
+      ctx.font = "bold 8px ui-monospace, monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(String(item.dst), bx, y + 0.5);
     });
-    if (waiting.length > maxDots) {
+    if (details.length > maxBadges) {
       ctx.fillStyle = "#94a3b8";
+      ctx.font = "10px ui-monospace, monospace";
       ctx.textAlign = "left";
-      ctx.fillText(`+${waiting.length - maxDots}`, floorLabelW + 10 + maxDots * 7.5, y);
+      ctx.fillText(`+${details.length - maxBadges}`, floorLabelW + 6 + maxBadges * 14, y);
     }
   }
 
   // Elevator shafts & cars
   const numCars = frame.cars.length;
   const colW = shaftAreaW / Math.max(1, numCars);
-  const carW = Math.min(54, Math.max(30, colW * 0.64));
+  const carW = Math.min(52, Math.max(26, colW * 0.66));
   const carH = Math.max(15, rowH * 0.88);
   node.carHitboxes = [];
 
@@ -629,13 +781,12 @@ function drawBuildingCanvas(node, meta, frame) {
     const cx = shaftAreaX + colW * (idx + 0.5);
     const color = carColors[car.elevator_id] || "#38bdf8";
 
-    // Shaft background (between min_floor and max_floor)
     const topY = yForFloor(elevMeta ? elevMeta.max_floor : maxF);
     const botY = yForFloor(elevMeta ? elevMeta.min_floor : minF);
     ctx.fillStyle = "rgba(30, 41, 59, 0.45)";
     ctx.fillRect(cx - carW / 2 - 4, topY - carH / 2, carW + 8, botY - topY + carH);
 
-    // Highlight express skip zones (gaps of >= 3 floors between consecutive served floors)
+    // Highlight express skip zones (gaps of >= 4 floors between consecutive served floors)
     for (let i = 1; i < servedFloors.length; i++) {
       const fLow = servedFloors[i - 1];
       const fHigh = servedFloors[i];
@@ -681,7 +832,7 @@ function drawBuildingCanvas(node, meta, frame) {
     ctx.font = "9px ui-monospace, monospace";
     ctx.fillText(rangeLabel, cx, 23);
 
-    // Planned stop markers inside shaft
+    // Planned stop markers
     ctx.fillStyle = "rgba(226, 232, 240, 0.35)";
     for (const stopF of car.queue) {
       const sy = yForFloor(stopF);
@@ -696,14 +847,11 @@ function drawBuildingCanvas(node, meta, frame) {
     const y0 = cy - carH / 2;
     node.carHitboxes.push({ x: x0, y: y0, w: carW, h: carH, car, rangeLabel });
 
-    // Door-wing animation for DOOR_OPENING / BOARDING / DOOR_CLOSING
     const isBoarding = car.status === "BOARDING";
     const isDoorMoving = car.status === "DOOR_OPENING" || car.status === "DOOR_CLOSING";
     if (isBoarding || isDoorMoving) {
-      // Dark interior cabin
       ctx.fillStyle = "#0b1120";
       ctx.fillRect(x0, y0, carW, carH);
-      // Two sliding door wings on left & right sides
       const wingW = isBoarding ? carW * 0.16 : carW * 0.32;
       ctx.fillStyle = color;
       ctx.fillRect(x0, y0, wingW, carH);
@@ -719,18 +867,18 @@ function drawBuildingCanvas(node, meta, frame) {
       ctx.strokeRect(x0, y0, carW, carH);
     }
 
-    // Load bar along bottom edge of car
+    // Load bar along bottom edge
     const fillRatio = Math.min(1, car.persons / Math.max(1, car.max_persons));
     ctx.fillStyle = fillRatio >= 0.9 ? "#f59e0b" : "#ffffff";
     ctx.fillRect(x0 + 2, y0 + carH - 3.5, (carW - 4) * fillRatio, 2.5);
 
-    // Passenger count label inside car
+    // Passenger count inside car
     ctx.fillStyle = isBoarding || isDoorMoving ? "#e2e8f0" : "#0b1120";
     ctx.font = "bold 10px ui-monospace, monospace";
     ctx.textAlign = "center";
     ctx.fillText(`${car.persons}/${car.max_persons}`, cx, cy - 1);
 
-    // Bold direction arrow above (up) or below (down) the car when moving
+    // Bold direction arrow above/below car
     if (car.velocity > 0.05) {
       ctx.fillStyle = color;
       ctx.font = "bold 11px sans-serif";
@@ -761,6 +909,7 @@ document.querySelectorAll(".btn-preset").forEach((btn) => {
     rateInput.value = preset.rate_per_min;
     algoASelect.value = preset.algoA;
     algoBSelect.value = preset.algoB;
+    algoCSelect.value = preset.algoC;
     startCurrentSimulation();
   });
 });
