@@ -116,6 +116,24 @@ body {
   color: #0b1120;
 }
 
+.btn-lang {
+  min-width: 68px;
+  font-weight: 600;
+  color: var(--accent);
+  border-color: rgba(56, 189, 248, 0.35);
+  background: rgba(56, 189, 248, 0.08);
+}
+
+.btn-lang:hover:not(:disabled) {
+  background: rgba(56, 189, 248, 0.18);
+  border-color: var(--accent);
+}
+
+.ltr-inline {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
 .playback-bar {
   display: flex;
   flex-wrap: wrap;
@@ -265,4 +283,7 @@ body {
   font-size: 14px;
   font-weight: 600;
   color: var(--text);
+  direction: ltr;
+  unicode-bidi: isolate;
+  text-align: start;
 }

@@ -13,9 +13,100 @@ const CAR_PALETTE = [
   "#f97316",
 ];
 
+const I18N = {
+  en: {
+    brandTitle: "Smart Elevator DDS",
+    building: "Building",
+    profile: "Profile",
+    duration: "Duration (s)",
+    algoA: "Algorithm A",
+    algoB: "Compare B",
+    noneSingle: "None (Single View)",
+    run: "Run",
+    play: "Play",
+    pause: "Pause",
+    step: "Step",
+    reset: "Reset",
+    speed: "Speed",
+    connecting: "Connecting...",
+    connected: "Connected",
+    disconnected: "Disconnected",
+    finalSummary: "Final Run Summary",
+    kpiTtd: "Avg TTD",
+    kpiWt: "Avg WT",
+    kpiP95: "P95 WT",
+    kpiSp: "Stops/Pax",
+    kpiStops: "Total Stops",
+    completedFmt: (done, total) => `${done} / ${total} completed`,
+    doneFmt: (t, done, total) => `Done @ ${t.toFixed(1)}s (${done}/${total})`,
+    errorPrefix: "Simulation error: ",
+    langToggleLabel: "עברית",
+    profiles: {
+      up_peak: "Up-Peak (Morning)",
+      down_peak: "Down-Peak (Evening)",
+      inter_floor: "Inter-Floor",
+      mixed: "Mixed",
+      burst: "Burst Wave",
+    },
+    algorithms: {
+      mct_dds: "MCT-DDS (Smart)",
+      mct_dds_uniform: "MCT-DDS (Uniform)",
+      etd: "ETD (Selfish)",
+      scan: "SCAN (LOOK)",
+      fcfs: "FCFS (FIFO)",
+    },
+  },
+  he: {
+    brandTitle: "מערכת מעלית חכמה (DDS)",
+    building: "בניין",
+    profile: "פרופיל תנועה",
+    duration: "משך (שניות)",
+    algoA: "אלגוריתם א'",
+    algoB: "השוואה (ב')",
+    noneSingle: "ללא (תצוגה בודדת)",
+    run: "הרץ",
+    play: "הפעל",
+    pause: "השהה",
+    step: "צעד",
+    reset: "איפוס",
+    speed: "מהירות",
+    connecting: "מתחבר...",
+    connected: "מחובר",
+    disconnected: "מנותק",
+    finalSummary: "סיכום ריצה מלאה",
+    kpiTtd: "זמן כולל (TTD)",
+    kpiWt: "המתנה ממוצעת",
+    kpiP95: "המתנה P95",
+    kpiSp: "עצירות לנוסע",
+    kpiStops: "סך עצירות",
+    completedFmt: (done, total) => `${done} / ${total} הושלמו`,
+    doneFmt: (t, done, total) => `הסתיים ב-${t.toFixed(1)}s (${done}/${total})`,
+    errorPrefix: "שגיאת סימולציה: ",
+    langToggleLabel: "EN",
+    profiles: {
+      up_peak: "שיא בוקר (Up-Peak)",
+      down_peak: "שיא ערב (Down-Peak)",
+      inter_floor: "בין-קומתי (Inter-Floor)",
+      mixed: "מעורב (Mixed)",
+      burst: "גל עומס (Burst)",
+    },
+    algorithms: {
+      mct_dds: "MCT-DDS (חכם)",
+      mct_dds_uniform: "MCT-DDS (אחיד)",
+      etd: "ETD (אנוכי)",
+      scan: "SCAN (LOOK)",
+      fcfs: "FCFS (FIFO)",
+    },
+  },
+};
+
+let currentLang = localStorage.getItem("dds_lang") === "he" ? "he" : "en";
 let ws = null;
+let wsState = "connecting";
+let apiOptions = null;
 let buildingMeta = null;
 let runSummaries = [];
+let lastFrameMsg = null;
 let carColors = {};
 let isPlaying = false;
 let panelNodes = [];
@@ -26,6 +117,7 @@ const durationInput = document.getElementById("durationInput");
 const algoASelect = document.getElementById("algoASelect");
 const algoBSelect = document.getElementById("algoBSelect");
 const runBtn = document.getElementById("runBtn");
+const langToggleBtn = document.getElementById("langToggleBtn");
 const playPauseBtn = document.getElementById("playPauseBtn");
 const stepBtn = document.getElementById("stepBtn");
 const resetBtn = document.getElementById("resetBtn");
@@ -35,6 +127,85 @@ const speedSelect = document.getElementById("speedSelect");
 const connBadge = document.getElementById("connBadge");
 const panelsGrid = document.getElementById("panelsGrid");
 
+function t(key) {
+  return I18N[currentLang][key];
+}
+
+function algoLabel(algoKey, fallback) {
+  return I18N[currentLang].algorithms[algoKey] || fallback || algoKey;
+}
+
+function profileLabel(profileKey) {
+  return I18N[currentLang].profiles[profileKey] || profileKey;
+}
+
+function updateConnBadge() {
+  connBadge.textContent = t(wsState);
+  connBadge.classList.toggle("ok", wsState === "connected");
+}
+
+function populateDropdownLabels() {
+  if (!apiOptions) return;
+
+  const prevProfile = profileSelect.value || "up_peak";
+  profileSelect.innerHTML = apiOptions.profiles
+    .map((p) => `<option value="${p}">${profileLabel(p)}</option>`)
+    .join("");
+  profileSelect.value = prevProfile;
+
+  const prevAlgoA = algoASelect.value || "mct_dds";
+  const prevAlgoB = algoBSelect.dataset.initialized ? algoBSelect.value : "scan";
+  const algoEntries = Object.entries(apiOptions.algorithms);
+
+  algoASelect.innerHTML = algoEntries
+    .map(([k, v]) => `<option value="${k}">${algoLabel(k, v)}</option>`)
+    .join("");
+  algoASelect.value = prevAlgoA;
+
+  algoBSelect.innerHTML =
+    `<option value="">${t("noneSingle")}</option>` +
+    algoEntries
+      .map(([k, v]) => `<option value="${k}">${algoLabel(k, v)}</option>`)
+      .join("");
+  algoBSelect.value = prevAlgoB;
+  algoBSelect.dataset.initialized = "1";
+}
+
+function applyLanguage() {
+  document.documentElement.lang = currentLang;
+  document.documentElement.dir = currentLang === "he" ? "rtl" : "ltr";
+
+  document.querySelectorAll("[data-i18n]").forEach((el) => {
+    const key = el.getAttribute("data-i18n");
+    if (key && typeof I18N[currentLang][key] === "string") {
+      el.textContent = I18N[currentLang][key];
+    }
+  });
+
+  langToggleBtn.textContent = t("langToggleLabel");
+  playPauseBtn.textContent = isPlaying ? t("pause") : t("play");
+  updateConnBadge();
+  populateDropdownLabels();
+
+  // Re-translate active panels without touching simulation state
+  panelNodes.forEach((node, idx) => {
+    const summary = runSummaries[idx];
+    if (summary) {
+      node.titleEl.textContent = algoLabel(summary.algorithm, summary.label);
+    }
+    node.kpiHeaderEl.textContent = t("finalSummary");
+    node.kpiLabels.ttd.textContent = t("kpiTtd");
+    node.kpiLabels.wt.textContent = t("kpiWt");
+    node.kpiLabels.p95.textContent = t("kpiP95");
+    node.kpiLabels.sp.textContent = t("kpiSp");
+    node.kpiLabels.stops.textContent = t("kpiStops");
+  });
+
+  if (lastFrameMsg) {
+    renderFrameMessage(lastFrameMsg);
+  }
+}
+
 function sendCmd(payload) {
   if (ws && ws.readyState === WebSocket.OPEN) {
     ws.send(JSON.stringify(payload));
@@ -43,27 +214,13 @@ function sendCmd(payload) {
 
 async function loadOptions() {
   const res = await fetch("/api/configs");
-  const data = await res.json();
+  apiOptions = await res.json();
 
-  cfgSelect.innerHTML = data.configs
+  cfgSelect.innerHTML = apiOptions.configs
     .map((c) => `<option value="${c}">${c}</option>`)
     .join("");
 
-  profileSelect.innerHTML = data.profiles
-    .map((p) => `<option value="${p}">${p}</option>`)
-    .join("");
-  profileSelect.value = "up_peak";
-
-  const algoEntries = Object.entries(data.algorithms);
-  algoASelect.innerHTML = algoEntries
-    .map(([k, v]) => `<option value="${k}">${v}</option>`)
-    .join("");
-  algoASelect.value = "mct_dds";
-
-  algoBSelect.innerHTML =
-    `<option value="">None (Single View)</option>` +
-    algoEntries.map(([k, v]) => `<option value="${k}">${v}</option>`).join("");
-  algoBSelect.value = "scan";
+  populateDropdownLabels();
 }
 
 function connectWS() {
@@ -71,13 +228,13 @@ function connectWS() {
   ws = new WebSocket(`${proto}://${location.host}/ws/simulate`);
 
   ws.onopen = () => {
-    connBadge.textContent = "Connected";
-    connBadge.classList.add("ok");
+    wsState = "connected";
+    updateConnBadge();
   };
 
   ws.onclose = () => {
-    connBadge.textContent = "Disconnected";
-    connBadge.classList.remove("ok");
+    wsState = "disconnected";
+    updateConnBadge();
     setTimeout(connectWS, 1500);
   };
 
@@ -107,9 +264,10 @@ function connectWS() {
       stepBtn.disabled = false;
       resetBtn.disabled = false;
     } else if (msg.type === "frame") {
+      lastFrameMsg = msg;
       renderFrameMessage(msg);
     } else if (msg.type === "error") {
-      alert(`Simulation error: ${msg.message}`);
+      alert(`${t("errorPrefix")}${msg.message}`);
     }
   };
 }
@@ -117,7 +275,7 @@ function connectWS() {
 function ensurePanels(panels) {
   if (panelNodes.length === panels.length) {
     panels.forEach((p, idx) => {
-      panelNodes[idx].titleEl.textContent = `${p.label}`;
+      panelNodes[idx].titleEl.textContent = algoLabel(p.algorithm, p.label);
     });
     return;
   }
@@ -128,19 +286,19 @@ function ensurePanels(panels) {
     card.className = "sim-panel";
     card.innerHTML = `
       <div class="panel-header">
-        <span class="panel-title">${p.label}</span>
-        <span class="panel-status mono">0 / 0 done</span>
+        <span class="panel-title">${algoLabel(p.algorithm, p.label)}</span>
+        <span class="panel-status mono">0 / 0</span>
       </div>
       <div class="canvas-wrap">
         <canvas></canvas>
       </div>
-      <div class="kpi-header">Final Run Summary</div>
+      <div class="kpi-header">${t("finalSummary")}</div>
       <div class="kpi-strip">
-        <div class="kpi"><span class="kpi-label">Avg TTD</span><span class="kpi-val" data-k="ttd">-</span></div>
-        <div class="kpi"><span class="kpi-label">Avg WT</span><span class="kpi-val" data-k="wt">-</span></div>
-        <div class="kpi"><span class="kpi-label">P95 WT</span><span class="kpi-val" data-k="p95">-</span></div>
-        <div class="kpi"><span class="kpi-label">Stops/Pax</span><span class="kpi-val" data-k="sp">-</span></div>
-        <div class="kpi"><span class="kpi-label">Total Stops</span><span class="kpi-val" data-k="stops">-</span></div>
+        <div class="kpi"><span class="kpi-label" data-kl="ttd">${t("kpiTtd")}</span><span class="kpi-val" data-k="ttd">-</span></div>
+        <div class="kpi"><span class="kpi-label" data-kl="wt">${t("kpiWt")}</span><span class="kpi-val" data-k="wt">-</span></div>
+        <div class="kpi"><span class="kpi-label" data-kl="p95">${t("kpiP95")}</span><span class="kpi-val" data-k="p95">-</span></div>
+        <div class="kpi"><span class="kpi-label" data-kl="sp">${t("kpiSp")}</span><span class="kpi-val" data-k="sp">-</span></div>
+        <div class="kpi"><span class="kpi-label" data-kl="stops">${t("kpiStops")}</span><span class="kpi-val" data-k="stops">-</span></div>
       </div>
     `;
     panelsGrid.appendChild(card);
@@ -148,7 +306,15 @@ function ensurePanels(panels) {
       card,
       titleEl: card.querySelector(".panel-title"),
       statusEl: card.querySelector(".panel-status"),
+      kpiHeaderEl: card.querySelector(".kpi-header"),
       canvas: card.querySelector("canvas"),
+      kpiLabels: {
+        ttd: card.querySelector('[data-kl="ttd"]'),
+        wt: card.querySelector('[data-kl="wt"]'),
+        p95: card.querySelector('[data-kl="p95"]'),
+        sp: card.querySelector('[data-kl="sp"]'),
+        stops: card.querySelector('[data-kl="stops"]'),
+      },
       kpis: {
         ttd: card.querySelector('[data-k="ttd"]'),
         wt: card.querySelector('[data-k="wt"]'),
@@ -163,7 +329,7 @@ function ensurePanels(panels) {
 function renderFrameMessage(msg) {
   if (!buildingMeta) return;
   isPlaying = Boolean(msg.playing);
-  playPauseBtn.textContent = isPlaying ? "Pause" : "Play";
+  playPauseBtn.textContent = isPlaying ? t("pause") : t("play");
   timelineSlider.value = msg.frame_index;
 
   // Global clock advances with the longest-running panel (never freezes when panel 0 finishes)
@@ -175,8 +341,8 @@ function renderFrameMessage(msg) {
     const node = panelNodes[idx];
     const f = panel.frame;
     node.statusEl.textContent = panel.done
-      ? `Done @ ${Number(panel.elapsed_sim_s).toFixed(1)}s (${f.completed_count}/${f.total_requests})`
-      : `${f.completed_count} / ${f.total_requests} completed`;
+      ? t("doneFmt")(Number(panel.elapsed_sim_s), f.completed_count, f.total_requests)
+      : t("completedFmt")(f.completed_count, f.total_requests);
 
     drawBuildingCanvas(node.canvas, buildingMeta, f);
   });
@@ -319,6 +485,12 @@ function drawBuildingCanvas(canvas, meta, frame) {
   });
 }
 
+langToggleBtn.addEventListener("click", () => {
+  currentLang = currentLang === "en" ? "he" : "en";
+  localStorage.setItem("dds_lang", currentLang);
+  applyLanguage();
+});
+
 runBtn.addEventListener("click", () => {
   const algos = [algoASelect.value];
   if (algoBSelect.value && algoBSelect.value !== algoASelect.value) {
@@ -357,4 +529,5 @@ timelineSlider.addEventListener("input", () => {
   sendCmd({ cmd: "seek", frame_index: Number(timelineSlider.value) });
 });
 
+applyLanguage();
 loadOptions().then(connectWS);

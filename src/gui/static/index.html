@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" dir="ltr">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -10,56 +10,59 @@
   <header class="topbar">
     <div class="brand">
       <span class="brand-dot"></span>
-      <h1>Smart Elevator DDS</h1>
+      <h1 data-i18n="brandTitle">Smart Elevator DDS</h1>
     </div>
 
     <div class="controls-row">
       <label class="field">
-        <span>Building</span>
+        <span data-i18n="building">Building</span>
         <select id="cfgSelect"></select>
       </label>
       <label class="field">
-        <span>Profile</span>
+        <span data-i18n="profile">Profile</span>
         <select id="profileSelect"></select>
       </label>
       <label class="field field-sm">
-        <span>Duration (s)</span>
+        <span data-i18n="duration">Duration (s)</span>
         <input id="durationInput" type="number" min="60" max="1800" step="60" value="300" />
       </label>
       <label class="field">
-        <span>Algorithm A</span>
+        <span data-i18n="algoA">Algorithm A</span>
         <select id="algoASelect"></select>
       </label>
       <label class="field">
-        <span>Compare B</span>
+        <span data-i18n="algoB">Compare B</span>
         <select id="algoBSelect"></select>
       </label>
-      <button id="runBtn" class="btn btn-primary">Run</button>
+      <button id="runBtn" class="btn btn-primary" data-i18n="run">Run</button>
+      <button id="langToggleBtn" class="btn btn-lang" type="button" title="Switch language / החלף שפה">
+        עברית
+      </button>
     </div>
   </header>
 
   <section class="playback-bar">
     <div class="playback-buttons">
-      <button id="playPauseBtn" class="btn" disabled>Play</button>
-      <button id="stepBtn" class="btn" disabled>Step</button>
-      <button id="resetBtn" class="btn" disabled>Reset</button>
+      <button id="playPauseBtn" class="btn" disabled data-i18n="play">Play</button>
+      <button id="stepBtn" class="btn" disabled data-i18n="step">Step</button>
+      <button id="resetBtn" class="btn" disabled data-i18n="reset">Reset</button>
     </div>
 
     <div class="timeline-wrap">
       <input id="timelineSlider" type="range" min="0" max="0" value="0" disabled />
-      <span id="clockLabel" class="mono">t = 0.0s</span>
+      <span id="clockLabel" class="mono ltr-inline">t = 0.0s</span>
     </div>
 
     <div class="speed-wrap">
-      <span class="muted">Speed</span>
-      <select id="speedSelect">
+      <span class="muted" data-i18n="speed">Speed</span>
+      <select id="speedSelect" class="ltr-inline">
         <option value="1">1x</option>
         <option value="2">2x</option>
         <option value="5" selected>5x</option>
         <option value="10">10x</option>
         <option value="20">20x</option>
       </select>
-      <span id="connBadge" class="badge">Connecting...</span>
+      <span id="connBadge" class="badge" data-i18n="connecting">Connecting...</span>
     </div>
   </section>
 
