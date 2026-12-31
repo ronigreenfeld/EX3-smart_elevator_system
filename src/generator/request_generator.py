@@ -130,13 +130,14 @@ class RequestGenerator:
                 else base_lambda
             )
             t += rng.expovariate(lam)
-            if t >= duration_s:
+            rounded_t = round(t, 3)
+            if rounded_t >= duration_s:
                 break
             src, dst = self._pick_pair(rng, active_profile)
             requests.append(
                 Request(
                     request_id=f"R{idx:04d}",
-                    time_s=round(t, 3),
+                    time_s=rounded_t,
                     src=src,
                     dst=dst,
                 )
