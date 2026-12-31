@@ -46,6 +46,26 @@ python -m src.cli benchmark --duration 900 --seeds 42,101,202,303,404
 
 ---
 
+## Benchmark Results & Conclusions
+
+Evaluated over **5 independent seeds** (`42, 101, 202, 303, 404`, `900 s` per run) across four traffic regimes (`MCT-DDS` vs. `FCFS`, `SCAN`, and selfish `ETD`):
+
+| Scenario | MCT-DDS Avg TTD | vs. FCFS | vs. SCAN | vs. ETD | Intermediate Stops/Pax (vs. SCAN) |
+|----------|-----------------|----------|----------|---------|-----------------------------------|
+| **Office Up-Peak** | **56.75 ± 3.07 s** | -89.3% | **-40.2%** | **-21.9%** | **1.79** (-51.1%) |
+| **Office Down-Peak** | **54.58 ± 2.41 s** | -83.2% | **-38.5%** | **-17.7%** | **1.57** (-50.3%) |
+| **Office Inter-Floor** | **58.67 ± 5.55 s** | -77.3% | **-4.3%** | **-5.0%** | **1.33** (-56.8%) |
+| **Express Mixed** | **43.78 ± 2.70 s** | -73.3% | **-3.3%** | **-2.3%** | **1.05** (-40.7%) |
+
+**Key Takeaways**:
+- **Marginal cost dominates selfish dispatch**: Accounting for external delay imposed on existing stops ($\Delta T_{\text{existing}}$) cuts total time-to-destination by up to **21.9%** over `ETD` and **40.2%** over `SCAN`, while slashing intermediate stops per passenger by **40%–57%**.
+- **Low variance & bounded tail latency**: Under peak load, `MCT-DDS` cuts TTD standard deviation by **7×–9×** and reduces worst-case wait times (`Max WT`) by **65%–68%** compared to `SCAN`.
+- **Stateless & embedded-ready**: Operating strictly on `Request + ElevatorState[]` with an $O(S)$ two-pointer subsequence match eliminates state drift and enables direct C++ portability to ESP32.
+
+See [docs/RESULTS.md](docs/RESULTS.md) for the complete 5-seed `mean ± std` tables, ablation analysis (`persons`-weighted vs. uniform), and trade-off discussion.
+
+---
+
 ## Documentation
 
 | Document | Scope |
