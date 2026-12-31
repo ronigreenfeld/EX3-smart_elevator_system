@@ -59,12 +59,21 @@ class RequestsCsvIO:
                     f"Invalid requests CSV header: expected {REQUESTS_CSV_FIELDS}, got {reader.fieldnames}"
                 )
             for idx, row in enumerate(reader, start=2):
-                parsed = {
-                    "request_id": row["request_id"],
-                    "time_s": float(row["time_s"]),
-                    "src": int(row["src"]),
-                    "dst": int(row["dst"]),
-                }
+                if None in row or any(v is None for v in row.values()):
+                    raise ContractValidationError(
+                        f"Malformed requests CSV row (extra or missing columns) at line {idx}"
+                    )
+                try:
+                    parsed = {
+                        "request_id": row["request_id"],
+                        "time_s": float(row["time_s"]),
+                        "src": int(row["src"]),
+                        "dst": int(row["dst"]),
+                    }
+                except (ValueError, TypeError) as exc:
+                    raise ContractValidationError(
+                        f"Malformed requests CSV value at line {idx}: {exc}"
+                    ) from exc
                 if active_validator is not None:
                     active_validator.validate_request(parsed, building=building)
                 if parsed["request_id"] in seen_ids:
@@ -147,16 +156,25 @@ class OutputCsvWriter:
                 raise ContractValidationError(
                     f"Invalid output CSV header: expected {OUTPUT_CSV_FIELDS}, got {reader.fieldnames}"
                 )
-            for row in reader:
-                parsed = {
-                    "request_id": row["request_id"],
-                    "time_s": float(row["time_s"]),
-                    "src": int(row["src"]),
-                    "dst": int(row["dst"]),
-                    "elevator_id": row["elevator_id"],
-                    "event": row["event"],
-                    "floor": int(row["floor"]),
-                }
+            for idx, row in enumerate(reader, start=2):
+                if None in row or any(v is None for v in row.values()):
+                    raise ContractValidationError(
+                        f"Malformed output CSV row (extra or missing columns) at line {idx}"
+                    )
+                try:
+                    parsed = {
+                        "request_id": row["request_id"],
+                        "time_s": float(row["time_s"]),
+                        "src": int(row["src"]),
+                        "dst": int(row["dst"]),
+                        "elevator_id": row["elevator_id"],
+                        "event": row["event"],
+                        "floor": int(row["floor"]),
+                    }
+                except (ValueError, TypeError) as exc:
+                    raise ContractValidationError(
+                        f"Malformed output CSV value at line {idx}: {exc}"
+                    ) from exc
                 if active_validator is not None:
                     active_validator.validate_output_row(parsed)
                 rows.append(OutputCsvRow.from_dict(parsed))
