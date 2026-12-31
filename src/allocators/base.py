@@ -26,6 +26,18 @@ def has_capacity(
     )
 
 
+def find_src_dst_indices(
+    queue: list[int], src: int, dst: int, force_after_first: bool = False
+) -> tuple[int, int]:
+    """Locate (src_idx, dst_idx) in queue with src_idx < dst_idx, safe under force_after_first."""
+    if force_after_first and src in queue[1:]:
+        src_idx = queue.index(src, 1)
+    else:
+        src_idx = queue.index(src, 0)
+    dst_idx = next(i for i in range(src_idx + 1, len(queue)) if queue[i] == dst)
+    return src_idx, dst_idx
+
+
 def estimate_etas(
     spec: ElevatorSpec,
     start_floor: int,
@@ -43,7 +55,6 @@ def estimate_etas(
     etas: list[float] = []
     t = start_time_s
     curr = start_floor
-    base_dwell = spec.door_open_s + spec.boarding_time_s.mean + spec.door_close_s
     merged = merged_stops or set()
 
     for stop in queue:

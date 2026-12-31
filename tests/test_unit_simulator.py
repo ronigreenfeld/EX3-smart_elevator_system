@@ -7,12 +7,21 @@ from pathlib import Path
 
 import pytest
 
-from src.allocators import ETDAllocator, FCFSAllocator, SCANAllocator
+from src.allocators import ETDAllocator, FCFSAllocator, SCANAllocator, find_src_dst_indices
 from src.generator import RequestGenerator, TrafficProfile
 from src.io import ConfigLoader, ContractValidationError, OutputCsvWriter, RequestsCsvIO
-from src.models import FloorSet, OutputEvent, Request
+from src.models import (
+    BoardingTimeSpec,
+    BuildingSpec,
+    ElevatorSpec,
+    FloorSet,
+    OutputEvent,
+    Request,
+    SimulationConfig,
+)
 from src.simulator import (
     CarStatus,
+    ElevatorCar,
     FIFOQueuePolicy,
     Kinematics,
     LOOKQueuePolicy,
@@ -101,18 +110,70 @@ def test_look_policy_merges_shared_stops_and_preserves_src_before_dst() -> None:
     assert q3.index(0) < q3.index(5)
 
 
+def test_insert_stop_never_creates_phantom_current_floor() -> None:
+    fifo = FIFOQueuePolicy()
+    look = LOOKQueuePolicy()
+
+    # Car at floor 5 heading up to 10; onboard passenger wants to go down to 2
+    assert fifo.insert_stop(5, [10], 2) == [10, 2]
+    assert 5 not in fifo.insert_stop(5, [10], 2)
+
+    q_look = look.insert_stop(5, [10], 2)
+    assert q_look == [10, 2]
+    assert 5 not in q_look
+
+
 def test_door_closing_reopens_on_same_floor_call() -> None:
-    """Call arriving at current_floor during DOOR_CLOSING must cleanly reopen, not move 0 floors."""
-    config = ConfigLoader.load(CONFIGS_DIR / "office_20f_4e.json")
-    # R1 boards at floor 0 (t=0 -> door_open=2.0 -> boarding ~1.2 -> door_closing starts ~3.2, ends ~5.2)
-    # R2 arrives at t=4.0 (right during DOOR_CLOSING at floor 0!) going to floor 10
+    """Single-car config: call arriving at current_floor during DOOR_CLOSING must reopen doors."""
+    single_car_config = SimulationConfig(
+        seed=1,
+        building=BuildingSpec(
+            name="SingleCarTest",
+            floors=FloorSet.from_json({"min": 0, "max": 10}),
+            elevators=(
+                ElevatorSpec(
+                    id="E1",
+                    floors=FloorSet.from_json({"min": 0, "max": 10}),
+                    initial_floor=0,
+                    max_weight_kg=800.0,
+                    max_persons=10,
+                    door_open_s=2.0,
+                    door_close_s=2.0,
+                    max_speed_floors_per_s=2.0,
+                    acceleration_floors_per_s2=1.0,
+                    boarding_time_s=BoardingTimeSpec(mean=1.0, std=0.0, min=1.0),
+                ),
+            ),
+        ),
+    )
+    # R0001 at t=0.0: DOOR_OPENING [0..2], BOARDING [2..3], DOOR_CLOSING [3..5]
+    # R0002 arrives at t=4.0 (strictly during DOOR_CLOSING at floor 0!)
     reqs = [
         Request("R0001", 0.0, 0, 5),
-        Request("R0002", 4.0, 0, 10),
+        Request("R0002", 4.0, 0, 8),
     ]
-    engine = SimulationEngine(config, ETDAllocator())
-    res = engine.run(reqs)
+
+    transitions: list[CarStatus] = []
+
+    def record_status(cars: list[ElevatorCar], _: float) -> None:
+        st = cars[0].status
+        if not transitions or transitions[-1] != st:
+            transitions.append(st)
+
+    res = SimulationEngine(single_car_config, ETDAllocator()).run(
+        reqs, state_observer=record_status
+    )
     assert res.metrics.completed_requests == 2
+    # Both assigned to E1
+    assigns = [r for r in res.output_rows if r.event == OutputEvent.ASSIGN]
+    assert all(r.elevator_id == "E1" for r in assigns)
+    # Explicitly verify DOOR_CLOSING -> DOOR_OPENING occurred before MOVING
+    first_moving_idx = transitions.index(CarStatus.MOVING)
+    reopen_pair = any(
+        transitions[i] == CarStatus.DOOR_CLOSING and transitions[i + 1] == CarStatus.DOOR_OPENING
+        for i in range(first_moving_idx)
+    )
+    assert reopen_pair, f"Expected DOOR_CLOSING -> DOOR_OPENING before MOVING, got {transitions}"
 
 
 def test_simultaneous_identical_time_requests_do_not_crash_heapq() -> None:
@@ -147,6 +208,15 @@ def test_malformed_csv_raises_contract_validation_error(tmp_path: Path) -> None:
     )
     with pytest.raises(ContractValidationError, match="extra or missing columns"):
         OutputCsvWriter.read(bad_out)
+
+
+def test_find_src_dst_indices_force_after_first_edge_cases() -> None:
+    # Case A: old_q = [5], src=5, dst=10 -> deduped new_q = [5, 10]; must not raise ValueError
+    assert find_src_dst_indices([5, 10], 5, 10, force_after_first=True) == (0, 1)
+    # Case B: old_q = [5, 2], src=5, dst=10 -> new_q = [5, 2, 5, 10]; must pick index 2, not 0
+    assert find_src_dst_indices([5, 2, 5, 10], 5, 10, force_after_first=True) == (2, 3)
+    # Case C: normal (not full) -> picks earliest src
+    assert find_src_dst_indices([5, 2, 5, 10], 5, 10, force_after_first=False) == (0, 3)
 
 
 def test_request_generator_strict_upper_bound_after_rounding() -> None:

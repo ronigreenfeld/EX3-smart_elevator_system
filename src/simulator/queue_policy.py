@@ -29,6 +29,15 @@ class IQueuePolicy(ABC):
     ) -> list[int]:
         """Return a new stop queue with src appearing before dst."""
 
+    @abstractmethod
+    def insert_stop(
+        self,
+        start_floor: int,
+        queue: list[int],
+        stop: int,
+    ) -> list[int]:
+        """Insert a single destination stop into queue without re-adding start_floor."""
+
 
 class FIFOQueuePolicy(IQueuePolicy):
     """First-Come, First-Served stop ordering (appends src then dst)."""
@@ -48,6 +57,17 @@ class FIFOQueuePolicy(IQueuePolicy):
             new_q.append(src)
         if new_q[-1] != dst:
             new_q.append(dst)
+        return _dedupe_consecutive(new_q)
+
+    def insert_stop(
+        self,
+        start_floor: int,
+        queue: list[int],
+        stop: int,
+    ) -> list[int]:
+        new_q = list(queue)
+        if not new_q or new_q[-1] != stop:
+            new_q.append(stop)
         return _dedupe_consecutive(new_q)
 
 
@@ -137,6 +157,57 @@ class LOOKQueuePolicy(IQueuePolicy):
             merged = _dedupe_consecutive(merged)
 
         return merged
+
+    def insert_stop(
+        self,
+        start_floor: int,
+        queue: list[int],
+        stop: int,
+    ) -> list[int]:
+        if not queue:
+            return [stop]
+
+        direction = 0
+        for s in queue:
+            if s != start_floor:
+                direction = 1 if s > start_floor else -1
+                break
+        if direction == 0:
+            direction = 1 if stop >= start_floor else -1
+
+        curr_sweep: list[int] = []
+        opp_sweep: list[int] = []
+        next_sweep: list[int] = []
+
+        phase = 0
+        prev = start_floor
+        for s in queue:
+            if phase == 0:
+                if (direction == 1 and s >= prev) or (direction == -1 and s <= prev):
+                    curr_sweep.append(s)
+                else:
+                    phase = 1
+                    opp_sweep.append(s)
+            elif phase == 1:
+                if (direction == 1 and s <= prev) or (direction == -1 and s >= prev):
+                    opp_sweep.append(s)
+                else:
+                    phase = 2
+                    next_sweep.append(s)
+            else:
+                next_sweep.append(s)
+            prev = s
+
+        ahead = (stop >= start_floor) if direction == 1 else (stop <= start_floor)
+        if ahead:
+            curr_sweep.append(stop)
+        else:
+            opp_sweep.append(stop)
+
+        curr_sorted = sorted(set(curr_sweep), reverse=(direction == -1))
+        opp_sorted = sorted(set(opp_sweep), reverse=(direction == 1))
+        next_sorted = sorted(set(next_sweep), reverse=(direction == -1))
+        return _dedupe_consecutive(curr_sorted + opp_sorted + next_sorted)
 
     @staticmethod
     def _src_precedes_dst(queue: list[int], src: int, dst: int) -> bool:

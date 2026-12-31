@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from src.allocators.base import IAllocator, estimate_etas, has_capacity
+from src.allocators.base import IAllocator, estimate_etas, find_src_dst_indices, has_capacity
 from src.models.contract import (
     ElevatorSpec,
     ElevatorState,
@@ -141,18 +141,19 @@ class ETDAllocator(_BaseLocalAllocator):
         def score(pair: tuple[ElevatorSpec, ElevatorState]) -> tuple[float, int, int, str]:
             spec, state = pair
             old_q = list(state.queue)
+            force_after = all_full and bool(old_q)
             new_q = self._policy.insert(
                 start_floor=state.floor,
                 queue=old_q,
                 src=request.src,
                 dst=request.dst,
-                force_after_first=all_full and bool(old_q),
+                force_after_first=force_after,
             )
             merged = {f for f in (request.src, request.dst) if f in old_q}
             etas = estimate_etas(spec, state.floor, request.time_s, new_q, merged_stops=merged)
-            # Find dst ETA occurring strictly after src
-            src_idx = new_q.index(request.src)
-            dst_idx = next(i for i in range(src_idx + 1, len(new_q)) if new_q[i] == request.dst)
+            _, dst_idx = find_src_dst_indices(
+                new_q, request.src, request.dst, force_after_first=force_after
+            )
             t_new = etas[dst_idx] - request.time_s
             return (t_new, len(old_q), abs(state.floor - request.src), spec.id)
 

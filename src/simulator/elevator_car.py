@@ -231,14 +231,12 @@ class ElevatorCar:
                             floor=self.current_floor,
                         )
                     )
-                    # Ensure passenger's dst is in queue
+                    # Ensure passenger's dst is scheduled without re-inserting current_floor
                     if pax.request.dst not in self.queue:
-                        self.queue = self.queue_policy.insert(
+                        self.queue = self.queue_policy.insert_stop(
                             start_floor=self.current_floor,
                             queue=self.queue,
-                            src=self.current_floor,
-                            dst=pax.request.dst,
-                            force_after_first=False,
+                            stop=pax.request.dst,
                         )
                 else:
                     remaining_waiting.append(pax)
