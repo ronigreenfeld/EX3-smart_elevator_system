@@ -6,7 +6,13 @@ from pathlib import Path
 
 import pytest
 
-from src.allocators import ETDAllocator, FCFSAllocator, IAllocator, SCANAllocator
+from src.allocators import (
+    ETDAllocator,
+    FCFSAllocator,
+    IAllocator,
+    MCTDDSAllocator,
+    SCANAllocator,
+)
 from src.generator import RequestGenerator, TrafficProfile
 from src.io import ConfigLoader, ContractValidator, OutputCsvWriter
 from src.models import OutputEvent
@@ -22,6 +28,8 @@ def _make_allocator(name: str) -> IAllocator:
         return SCANAllocator()
     if name == "etd":
         return ETDAllocator()
+    if name == "mct_dds":
+        return MCTDDSAllocator()
     raise ValueError(name)
 
 
@@ -33,7 +41,7 @@ def _make_allocator(name: str) -> IAllocator:
         "residential_basement_10f_2e.json",
     ],
 )
-@pytest.mark.parametrize("alloc_name", ["fcfs", "scan", "etd"])
+@pytest.mark.parametrize("alloc_name", ["fcfs", "scan", "etd", "mct_dds"])
 def test_simulation_invariants_and_determinism(
     config_name: str, alloc_name: str, tmp_path: Path
 ) -> None:
