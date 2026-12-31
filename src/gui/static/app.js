@@ -13,6 +13,33 @@ const CAR_PALETTE = [
   "#f97316",
 ];
 
+const PRESETS = {
+  office_up: {
+    config_name: "office_20f_4e.json",
+    profile: "up_peak",
+    duration_s: 300,
+    rate_per_min: 24,
+    algoA: "mct_dds",
+    algoB: "scan",
+  },
+  express_mixed: {
+    config_name: "express_tower_20f_4e.json",
+    profile: "mixed",
+    duration_s: 300,
+    rate_per_min: 24,
+    algoA: "mct_dds",
+    algoB: "etd",
+  },
+  basement_burst: {
+    config_name: "residential_basement_10f_2e.json",
+    profile: "burst",
+    duration_s: 300,
+    rate_per_min: 20,
+    algoA: "mct_dds",
+    algoB: "fcfs",
+  },
+};
+
 const I18N = {
   en: {
     brandTitle: "Smart Elevator DDS",
@@ -26,12 +53,17 @@ const I18N = {
     run: "Run",
     play: "Play",
     pause: "Pause",
-    step: "Step",
+    stepBack: "◀ Step",
+    step: "Step ▶",
     reset: "Reset",
     speed: "Speed",
     connecting: "Connecting...",
     connected: "Connected",
     disconnected: "Disconnected",
+    presetsLabel: "Presets:",
+    presetOffice: "Office Up-Peak",
+    presetExpress: "Express Tower",
+    presetBasement: "Basement Rush",
     finalSummary: "Final Run Summary",
     kpiTtd: "Avg TTD",
     kpiWt: "Avg WT",
@@ -41,11 +73,16 @@ const I18N = {
     statWait: (n) => `Wait ${n}`,
     statRide: (n) => `Ride ${n}`,
     statDone: (done, total) => `Done ${done}/${total}`,
-    doneAtFmt: (t) => `Finished @ ${t.toFixed(1)}s`,
-    legendWaiting: "Waiting passenger (color = assigned car)",
-    legendSolid: "Moving / Idle (▲▼ direction)",
-    legendOpen: "Doors open / Boarding",
+    doneAtFmt: (t) => `✓ Finished @ ${t.toFixed(1)}s`,
+    legendWaiting: "Waiting (color = car)",
+    legendSolid: "Moving / Idle",
+    legendOpen: "Doors open",
     legendTick: "Served floor",
+    ttStatus: "Status",
+    ttLoad: "Load",
+    ttPax: "Passengers",
+    ttQueue: "Queue",
+    ttEmpty: "Empty",
     errorPrefix: "Simulation error: ",
     langToggleLabel: "עברית",
     profiles: {
@@ -75,12 +112,17 @@ const I18N = {
     run: "הרץ",
     play: "הפעל",
     pause: "השהה",
-    step: "צעד",
+    stepBack: "צעד אחורה ◀",
+    step: "▶ צעד קדימה",
     reset: "איפוס",
     speed: "מהירות",
     connecting: "מתחבר...",
     connected: "מחובר",
     disconnected: "מנותק",
+    presetsLabel: "תרחישים:",
+    presetOffice: "שיא בוקר — משרדים",
+    presetExpress: "מגדל אקספרס",
+    presetBasement: "עומס מרתפים",
     finalSummary: "סיכום ריצה מלאה",
     kpiTtd: "זמן כולל (TTD)",
     kpiWt: "המתנה ממוצעת",
@@ -90,11 +132,16 @@ const I18N = {
     statWait: (n) => `ממתינים ${n}`,
     statRide: (n) => `בנסיעה ${n}`,
     statDone: (done, total) => `הושלמו ${done}/${total}`,
-    doneAtFmt: (t) => `הסתיים ב-${t.toFixed(1)}s`,
-    legendWaiting: "נוסע ממתין (צבע = מעלית מוקצית)",
-    legendSolid: "בתנועה / פנוי (חץ ▲▼ לכיוון)",
-    legendOpen: "דלתות פתוחות / עלייה",
+    doneAtFmt: (t) => `✓ הסתיים ב-${t.toFixed(1)}s`,
+    legendWaiting: "ממתין (צבע = מעלית)",
+    legendSolid: "בתנועה / פנוי",
+    legendOpen: "דלתות פתוחות",
     legendTick: "קומה משורתת",
+    ttStatus: "מצב",
+    ttLoad: "עומס",
+    ttPax: "נוסעים",
+    ttQueue: "תור עצירות",
+    ttEmpty: "ריק",
     errorPrefix: "שגיאת סימולציה: ",
     langToggleLabel: "EN",
     profiles: {
@@ -121,6 +168,8 @@ let apiOptions = null;
 let buildingMeta = null;
 let runSummaries = [];
 let lastFrameMsg = null;
+let currentFrameIdx = 0;
+let totalFrames = 0;
 let carColors = {};
 let isPlaying = false;
 let panelNodes = [];
@@ -134,6 +183,7 @@ const algoBSelect = document.getElementById("algoBSelect");
 const runBtn = document.getElementById("runBtn");
 const langToggleBtn = document.getElementById("langToggleBtn");
 const playPauseBtn = document.getElementById("playPauseBtn");
+const stepBackBtn = document.getElementById("stepBackBtn");
 const stepBtn = document.getElementById("stepBtn");
 const resetBtn = document.getElementById("resetBtn");
 const timelineSlider = document.getElementById("timelineSlider");
@@ -141,6 +191,7 @@ const clockLabel = document.getElementById("clockLabel");
 const speedSelect = document.getElementById("speedSelect");
 const connBadge = document.getElementById("connBadge");
 const panelsGrid = document.getElementById("panelsGrid");
+const carTooltip = document.getElementById("carTooltip");
 
 function t(key) {
   return I18N[currentLang][key];
@@ -152,6 +203,25 @@ function algoLabel(algoKey, fallback) {
 
 function profileLabel(profileKey) {
   return I18N[currentLang].profiles[profileKey] || profileKey;
+}
+
+function formatFloorRanges(sortedFloors) {
+  if (!sortedFloors || !sortedFloors.length) return "";
+  const parts = [];
+  let start = sortedFloors[0];
+  let prev = sortedFloors[0];
+  for (let i = 1; i < sortedFloors.length; i++) {
+    const f = sortedFloors[i];
+    if (f === prev + 1) {
+      prev = f;
+    } else {
+      parts.push(start === prev ? `${start}` : `${start}–${prev}`);
+      start = f;
+      prev = f;
+    }
+  }
+  parts.push(start === prev ? `${start}` : `${start}–${prev}`);
+  return parts.join(", ");
 }
 
 function updateConnBadge() {
@@ -202,7 +272,6 @@ function applyLanguage() {
   updateConnBadge();
   populateDropdownLabels();
 
-  // Re-translate active panels without touching simulation state
   panelNodes.forEach((node, idx) => {
     const summary = runSummaries[idx];
     if (summary) {
@@ -225,6 +294,24 @@ function sendCmd(payload) {
   if (ws && ws.readyState === WebSocket.OPEN) {
     ws.send(JSON.stringify(payload));
   }
+}
+
+function startCurrentSimulation() {
+  const algos = [algoASelect.value];
+  if (algoBSelect.value && algoBSelect.value !== algoASelect.value) {
+    algos.push(algoBSelect.value);
+  }
+  sendCmd({
+    cmd: "start",
+    config_name: cfgSelect.value,
+    profile: profileSelect.value,
+    duration_s: Number(durationInput.value) || 300,
+    rate_per_min: Number(rateInput.value) || 24,
+    algorithms: algos,
+    sample_dt_s: 0.25,
+    autoplay: true,
+  });
+  sendCmd({ cmd: "speed", value: Number(speedSelect.value) || 5 });
 }
 
 async function loadOptions() {
@@ -258,6 +345,8 @@ function connectWS() {
     if (msg.type === "init") {
       buildingMeta = msg.building;
       runSummaries = msg.summaries || [];
+      totalFrames = msg.total_frames || 0;
+      currentFrameIdx = 0;
       carColors = {};
       buildingMeta.elevators.forEach((e, idx) => {
         carColors[e.id] = CAR_PALETTE[idx % CAR_PALETTE.length];
@@ -272,12 +361,16 @@ function connectWS() {
         node.kpis.sp.textContent = m.stops_per_passenger.toFixed(2);
         node.kpis.stops.textContent = String(summary.total_stops);
         Object.values(node.kpis).forEach((el) => el.classList.remove("winner"));
+        Object.values(node.kpiDeltas).forEach((el) => {
+          el.textContent = "";
+        });
       });
       highlightKpiWinners(runSummaries);
-      timelineSlider.max = Math.max(0, msg.total_frames - 1);
+      timelineSlider.max = Math.max(0, totalFrames - 1);
       timelineSlider.value = 0;
       timelineSlider.disabled = false;
       playPauseBtn.disabled = false;
+      stepBackBtn.disabled = false;
       stepBtn.disabled = false;
       resetBtn.disabled = false;
     } else if (msg.type === "frame") {
@@ -301,8 +394,54 @@ function highlightKpiWinners(summaries) {
   for (const [key, v0, v1] of pairs) {
     if (Math.abs(v0 - v1) < 0.005) continue;
     const winIdx = v0 < v1 ? 0 : 1;
+    const winVal = winIdx === 0 ? v0 : v1;
+    const loseVal = winIdx === 0 ? v1 : v0;
     panelNodes[winIdx].kpis[key].classList.add("winner");
+    if (loseVal > 0) {
+      const pct = Math.round(((loseVal - winVal) / loseVal) * 100);
+      if (pct >= 1) {
+        panelNodes[winIdx].kpiDeltas[key].textContent = `-${pct}%`;
+      }
+    }
   }
+}
+
+function attachCanvasTooltip(node) {
+  node.canvas.addEventListener("mousemove", (evt) => {
+    const rect = node.canvas.getBoundingClientRect();
+    const mx = evt.clientX - rect.left;
+    const my = evt.clientY - rect.top;
+    const hit = (node.carHitboxes || []).find(
+      (b) => mx >= b.x - 4 && mx <= b.x + b.w + 4 && my >= b.y - 4 && my <= b.y + b.h + 4
+    );
+    if (!hit) {
+      carTooltip.hidden = true;
+      return;
+    }
+    const c = hit.car;
+    const color = carColors[c.elevator_id] || "#38bdf8";
+    const queueStr = c.queue.length ? c.queue.join(" → ") : t("ttEmpty");
+    carTooltip.innerHTML = `
+      <div class="tt-head">
+        <span style="color:${color}">${c.elevator_id}</span>
+        <span class="mono">${hit.rangeLabel}</span>
+      </div>
+      <div class="tt-row"><span>${t("ttStatus")}</span><strong>${c.status}</strong></div>
+      <div class="tt-row"><span>${t("ttPax")}</span><strong>${c.persons} / ${c.max_persons}</strong></div>
+      <div class="tt-row"><span>${t("ttLoad")}</span><strong>${c.load_kg.toFixed(0)} / ${c.max_weight_kg} kg</strong></div>
+      <div class="tt-row"><span>${t("ttQueue")}</span><strong class="ltr-inline">${queueStr}</strong></div>
+    `;
+    const pad = 14;
+    const left = Math.min(window.innerWidth - 210, evt.clientX + pad);
+    const top = Math.min(window.innerHeight - 130, evt.clientY + pad);
+    carTooltip.style.left = `${Math.max(8, left)}px`;
+    carTooltip.style.top = `${Math.max(8, top)}px`;
+    carTooltip.hidden = false;
+  });
+
+  node.canvas.addEventListener("mouseleave", () => {
+    carTooltip.hidden = true;
+  });
 }
 
 function ensurePanels(panels) {
@@ -331,15 +470,15 @@ function ensurePanels(panels) {
       </div>
       <div class="kpi-header">${t("finalSummary")}</div>
       <div class="kpi-strip">
-        <div class="kpi"><span class="kpi-label" data-kl="ttd">${t("kpiTtd")}</span><span class="kpi-val" data-k="ttd">-</span></div>
-        <div class="kpi"><span class="kpi-label" data-kl="wt">${t("kpiWt")}</span><span class="kpi-val" data-k="wt">-</span></div>
-        <div class="kpi"><span class="kpi-label" data-kl="p95">${t("kpiP95")}</span><span class="kpi-val" data-k="p95">-</span></div>
-        <div class="kpi"><span class="kpi-label" data-kl="sp">${t("kpiSp")}</span><span class="kpi-val" data-k="sp">-</span></div>
-        <div class="kpi"><span class="kpi-label" data-kl="stops">${t("kpiStops")}</span><span class="kpi-val" data-k="stops">-</span></div>
+        <div class="kpi"><span class="kpi-label" data-kl="ttd">${t("kpiTtd")}</span><span class="kpi-val-row"><span class="kpi-val" data-k="ttd">-</span><span class="kpi-delta" data-d="ttd"></span></span></div>
+        <div class="kpi"><span class="kpi-label" data-kl="wt">${t("kpiWt")}</span><span class="kpi-val-row"><span class="kpi-val" data-k="wt">-</span><span class="kpi-delta" data-d="wt"></span></span></div>
+        <div class="kpi"><span class="kpi-label" data-kl="p95">${t("kpiP95")}</span><span class="kpi-val-row"><span class="kpi-val" data-k="p95">-</span><span class="kpi-delta" data-d="p95"></span></span></div>
+        <div class="kpi"><span class="kpi-label" data-kl="sp">${t("kpiSp")}</span><span class="kpi-val-row"><span class="kpi-val" data-k="sp">-</span><span class="kpi-delta" data-d="sp"></span></span></div>
+        <div class="kpi"><span class="kpi-label" data-kl="stops">${t("kpiStops")}</span><span class="kpi-val-row"><span class="kpi-val" data-k="stops">-</span><span class="kpi-delta" data-d="stops"></span></span></div>
       </div>
     `;
     panelsGrid.appendChild(card);
-    return {
+    const node = {
       card,
       titleEl: card.querySelector(".panel-title"),
       stats: {
@@ -349,6 +488,7 @@ function ensurePanels(panels) {
       },
       kpiHeaderEl: card.querySelector(".kpi-header"),
       canvas: card.querySelector("canvas"),
+      carHitboxes: [],
       kpiLabels: {
         ttd: card.querySelector('[data-kl="ttd"]'),
         wt: card.querySelector('[data-kl="wt"]'),
@@ -363,17 +503,27 @@ function ensurePanels(panels) {
         sp: card.querySelector('[data-k="sp"]'),
         stops: card.querySelector('[data-k="stops"]'),
       },
+      kpiDeltas: {
+        ttd: card.querySelector('[data-d="ttd"]'),
+        wt: card.querySelector('[data-d="wt"]'),
+        p95: card.querySelector('[data-d="p95"]'),
+        sp: card.querySelector('[data-d="sp"]'),
+        stops: card.querySelector('[data-d="stops"]'),
+      },
     };
+    attachCanvasTooltip(node);
+    return node;
   });
 }
 
 function renderFrameMessage(msg) {
   if (!buildingMeta) return;
   isPlaying = Boolean(msg.playing);
+  currentFrameIdx = Number(msg.frame_index || 0);
+  totalFrames = Number(msg.total_frames || totalFrames);
   playPauseBtn.textContent = isPlaying ? t("pause") : t("play");
-  timelineSlider.value = msg.frame_index;
+  timelineSlider.value = currentFrameIdx;
 
-  // Global clock advances with the longest-running panel (never freezes when panel 0 finishes)
   clockLabel.textContent = `t = ${Number(msg.sim_time_s || 0).toFixed(1)}s`;
 
   ensurePanels(msg.panels);
@@ -389,15 +539,20 @@ function renderFrameMessage(msg) {
 
     node.stats.wait.textContent = t("statWait")(waitingNow);
     node.stats.ride.textContent = t("statRide")(ridingNow);
-    node.stats.done.textContent = panel.done
-      ? t("doneAtFmt")(Number(panel.elapsed_sim_s))
-      : t("statDone")(f.completed_count, f.total_requests);
+    if (panel.done) {
+      node.stats.done.textContent = t("doneAtFmt")(Number(panel.elapsed_sim_s));
+      node.stats.done.classList.add("finished");
+    } else {
+      node.stats.done.textContent = t("statDone")(f.completed_count, f.total_requests);
+      node.stats.done.classList.remove("finished");
+    }
 
-    drawBuildingCanvas(node.canvas, buildingMeta, f);
+    drawBuildingCanvas(node, buildingMeta, f);
   });
 }
 
-function drawBuildingCanvas(canvas, meta, frame) {
+function drawBuildingCanvas(node, meta, frame) {
+  const canvas = node.canvas;
   const dpr = window.devicePixelRatio || 1;
   const rect = canvas.getBoundingClientRect();
   const w = Math.max(320, rect.width);
@@ -415,8 +570,8 @@ function drawBuildingCanvas(canvas, meta, frame) {
   const maxF = floors[floors.length - 1];
   const span = Math.max(1, maxF - minF);
 
-  const padTop = 26;
-  const padBottom = 20;
+  const padTop = 38;
+  const padBottom = 22;
   const floorLabelW = 42;
   const waitZoneW = 92;
   const shaftAreaX = floorLabelW + waitZoneW;
@@ -463,38 +618,68 @@ function drawBuildingCanvas(canvas, meta, frame) {
   // Elevator shafts & cars
   const numCars = frame.cars.length;
   const colW = shaftAreaW / Math.max(1, numCars);
-  const carW = Math.min(52, Math.max(28, colW * 0.62));
-  const carH = Math.max(14, rowH * 0.85);
+  const carW = Math.min(54, Math.max(30, colW * 0.64));
+  const carH = Math.max(15, rowH * 0.88);
+  node.carHitboxes = [];
 
   frame.cars.forEach((car, idx) => {
     const elevMeta = meta.elevators.find((e) => e.id === car.elevator_id);
+    const servedFloors = elevMeta ? elevMeta.floors : floors;
+    const rangeLabel = formatFloorRanges(servedFloors);
     const cx = shaftAreaX + colW * (idx + 0.5);
     const color = carColors[car.elevator_id] || "#38bdf8";
 
-    // Shaft background (subtle between min_floor and max_floor)
+    // Shaft background (between min_floor and max_floor)
     const topY = yForFloor(elevMeta ? elevMeta.max_floor : maxF);
     const botY = yForFloor(elevMeta ? elevMeta.min_floor : minF);
     ctx.fillStyle = "rgba(30, 41, 59, 0.45)";
     ctx.fillRect(cx - carW / 2 - 4, topY - carH / 2, carW + 8, botY - topY + carH);
 
-    // Subtle served-floor ticks (clearly shows express skip zones on zoned towers)
-    if (elevMeta && Array.isArray(elevMeta.floors)) {
-      ctx.strokeStyle = "rgba(148, 163, 184, 0.28)";
-      ctx.lineWidth = 1;
-      for (const sf of elevMeta.floors) {
-        const sy = yForFloor(sf);
+    // Highlight express skip zones (gaps of >= 3 floors between consecutive served floors)
+    for (let i = 1; i < servedFloors.length; i++) {
+      const fLow = servedFloors[i - 1];
+      const fHigh = servedFloors[i];
+      if (fHigh - fLow >= 4) {
+        const yLow = yForFloor(fLow) - carH * 0.4;
+        const yHigh = yForFloor(fHigh) + carH * 0.4;
+        ctx.save();
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.25)";
+        ctx.setLineDash([4, 4]);
+        ctx.lineWidth = 1;
         ctx.beginPath();
-        ctx.moveTo(cx - carW / 2 - 2, sy);
-        ctx.lineTo(cx + carW / 2 + 2, sy);
+        ctx.moveTo(cx, yHigh);
+        ctx.lineTo(cx, yLow);
         ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.translate(cx, (yHigh + yLow) / 2);
+        ctx.rotate(-Math.PI / 2);
+        ctx.fillStyle = "rgba(148, 163, 184, 0.28)";
+        ctx.font = "bold 9px ui-monospace, monospace";
+        ctx.textAlign = "center";
+        ctx.fillText("EXPRESS", 0, 0);
+        ctx.restore();
       }
     }
 
-    // Shaft header label
+    // Subtle served-floor ticks
+    ctx.strokeStyle = "rgba(148, 163, 184, 0.3)";
+    ctx.lineWidth = 1;
+    for (const sf of servedFloors) {
+      const sy = yForFloor(sf);
+      ctx.beginPath();
+      ctx.moveTo(cx - carW / 2 - 2, sy);
+      ctx.lineTo(cx + carW / 2 + 2, sy);
+      ctx.stroke();
+    }
+
+    // Shaft header label + floor range subtitle
     ctx.fillStyle = color;
     ctx.textAlign = "center";
     ctx.font = "bold 11px ui-monospace, monospace";
-    ctx.fillText(car.elevator_id, cx, 12);
+    ctx.fillText(car.elevator_id, cx, 11);
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "9px ui-monospace, monospace";
+    ctx.fillText(rangeLabel, cx, 23);
 
     // Planned stop markers inside shaft
     ctx.fillStyle = "rgba(226, 232, 240, 0.35)";
@@ -509,29 +694,52 @@ function drawBuildingCanvas(canvas, meta, frame) {
     const cy = yForFloor(car.position);
     const x0 = cx - carW / 2;
     const y0 = cy - carH / 2;
+    node.carHitboxes.push({ x: x0, y: y0, w: carW, h: carH, car, rangeLabel });
 
-    const doorsOpen =
-      car.status === "BOARDING" ||
-      car.status === "DOOR_OPENING" ||
-      car.status === "DOOR_CLOSING";
-
-    ctx.fillStyle = doorsOpen ? "#0f172a" : color;
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 2;
-    ctx.fillRect(x0, y0, carW, carH);
-    ctx.strokeRect(x0, y0, carW, carH);
+    // Door-wing animation for DOOR_OPENING / BOARDING / DOOR_CLOSING
+    const isBoarding = car.status === "BOARDING";
+    const isDoorMoving = car.status === "DOOR_OPENING" || car.status === "DOOR_CLOSING";
+    if (isBoarding || isDoorMoving) {
+      // Dark interior cabin
+      ctx.fillStyle = "#0b1120";
+      ctx.fillRect(x0, y0, carW, carH);
+      // Two sliding door wings on left & right sides
+      const wingW = isBoarding ? carW * 0.16 : carW * 0.32;
+      ctx.fillStyle = color;
+      ctx.fillRect(x0, y0, wingW, carH);
+      ctx.fillRect(x0 + carW - wingW, y0, wingW, carH);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.8;
+      ctx.strokeRect(x0, y0, carW, carH);
+    } else {
+      ctx.fillStyle = color;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.8;
+      ctx.fillRect(x0, y0, carW, carH);
+      ctx.strokeRect(x0, y0, carW, carH);
+    }
 
     // Load bar along bottom edge of car
     const fillRatio = Math.min(1, car.persons / Math.max(1, car.max_persons));
     ctx.fillStyle = fillRatio >= 0.9 ? "#f59e0b" : "#ffffff";
-    ctx.fillRect(x0 + 2, y0 + carH - 4, (carW - 4) * fillRatio, 2.5);
+    ctx.fillRect(x0 + 2, y0 + carH - 3.5, (carW - 4) * fillRatio, 2.5);
 
-    // Passenger count label inside car + direction arrow (▲ / ▼) when moving
-    const dirArrow = car.velocity > 0.05 ? "▲" : car.velocity < -0.05 ? "▼" : "";
-    ctx.fillStyle = doorsOpen ? color : "#0b1120";
+    // Passenger count label inside car
+    ctx.fillStyle = isBoarding || isDoorMoving ? "#e2e8f0" : "#0b1120";
     ctx.font = "bold 10px ui-monospace, monospace";
     ctx.textAlign = "center";
-    ctx.fillText(dirArrow ? `${dirArrow}${car.persons}/${car.max_persons}` : `${car.persons}/${car.max_persons}`, cx, cy - 1);
+    ctx.fillText(`${car.persons}/${car.max_persons}`, cx, cy - 1);
+
+    // Bold direction arrow above (up) or below (down) the car when moving
+    if (car.velocity > 0.05) {
+      ctx.fillStyle = color;
+      ctx.font = "bold 11px sans-serif";
+      ctx.fillText("▲", cx, y0 - 7);
+    } else if (car.velocity < -0.05) {
+      ctx.fillStyle = color;
+      ctx.font = "bold 11px sans-serif";
+      ctx.fillText("▼", cx, y0 + carH + 8);
+    }
   });
 }
 
@@ -541,26 +749,30 @@ langToggleBtn.addEventListener("click", () => {
   applyLanguage();
 });
 
-runBtn.addEventListener("click", () => {
-  const algos = [algoASelect.value];
-  if (algoBSelect.value && algoBSelect.value !== algoASelect.value) {
-    algos.push(algoBSelect.value);
-  }
-  sendCmd({
-    cmd: "start",
-    config_name: cfgSelect.value,
-    profile: profileSelect.value,
-    duration_s: Number(durationInput.value) || 300,
-    rate_per_min: Number(rateInput.value) || 24,
-    algorithms: algos,
-    sample_dt_s: 0.25,
-    autoplay: true,
+runBtn.addEventListener("click", startCurrentSimulation);
+
+document.querySelectorAll(".btn-preset").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const preset = PRESETS[btn.getAttribute("data-preset")];
+    if (!preset) return;
+    cfgSelect.value = preset.config_name;
+    profileSelect.value = preset.profile;
+    durationInput.value = preset.duration_s;
+    rateInput.value = preset.rate_per_min;
+    algoASelect.value = preset.algoA;
+    algoBSelect.value = preset.algoB;
+    startCurrentSimulation();
   });
-  sendCmd({ cmd: "speed", value: Number(speedSelect.value) || 5 });
 });
 
 playPauseBtn.addEventListener("click", () => {
   sendCmd({ cmd: isPlaying ? "pause" : "play" });
+});
+
+stepBackBtn.addEventListener("click", () => {
+  if (totalFrames <= 0) return;
+  sendCmd({ cmd: "pause" });
+  sendCmd({ cmd: "seek", frame_index: Math.max(0, currentFrameIdx - 1) });
 });
 
 stepBtn.addEventListener("click", () => {
@@ -577,6 +789,28 @@ speedSelect.addEventListener("change", () => {
 
 timelineSlider.addEventListener("input", () => {
   sendCmd({ cmd: "seek", frame_index: Number(timelineSlider.value) });
+});
+
+// Keyboard shortcuts: Space (play/pause), ArrowLeft (step back), ArrowRight (step), R (reset)
+document.addEventListener("keydown", (evt) => {
+  const tag = evt.target && evt.target.tagName;
+  if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA" || totalFrames <= 0) {
+    return;
+  }
+  if (evt.code === "Space") {
+    evt.preventDefault();
+    sendCmd({ cmd: isPlaying ? "pause" : "play" });
+  } else if (evt.code === "ArrowRight") {
+    evt.preventDefault();
+    sendCmd({ cmd: "step" });
+  } else if (evt.code === "ArrowLeft") {
+    evt.preventDefault();
+    sendCmd({ cmd: "pause" });
+    sendCmd({ cmd: "seek", frame_index: Math.max(0, currentFrameIdx - 1) });
+  } else if (evt.key === "r" || evt.key === "R") {
+    evt.preventDefault();
+    sendCmd({ cmd: "reset" });
+  }
 });
 
 applyLanguage();

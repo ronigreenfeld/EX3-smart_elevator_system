@@ -47,9 +47,10 @@
 
   <section class="playback-bar">
     <div class="playback-buttons">
-      <button id="playPauseBtn" class="btn" disabled data-i18n="play">Play</button>
-      <button id="stepBtn" class="btn" disabled data-i18n="step">Step</button>
-      <button id="resetBtn" class="btn" disabled data-i18n="reset">Reset</button>
+      <button id="playPauseBtn" class="btn" disabled data-i18n="play" title="Space">Play</button>
+      <button id="stepBackBtn" class="btn" disabled data-i18n="stepBack" title="←">◀ Step</button>
+      <button id="stepBtn" class="btn" disabled data-i18n="step" title="→">Step ▶</button>
+      <button id="resetBtn" class="btn" disabled data-i18n="reset" title="R">Reset</button>
     </div>
 
     <div class="timeline-wrap">
@@ -71,25 +72,36 @@
   </section>
 
   <div class="legend-bar">
-    <span class="legend-item">
-      <span class="legend-dot"></span>
-      <span data-i18n="legendWaiting">Waiting passenger (color = assigned car)</span>
-    </span>
-    <span class="legend-item">
-      <span class="legend-car-solid"></span>
-      <span data-i18n="legendSolid">Moving / Idle (▲▼ direction)</span>
-    </span>
-    <span class="legend-item">
-      <span class="legend-car-open"></span>
-      <span data-i18n="legendOpen">Doors open / Boarding</span>
-    </span>
-    <span class="legend-item">
-      <span class="legend-tick"></span>
-      <span data-i18n="legendTick">Served floor</span>
-    </span>
+    <div class="presets-group">
+      <span class="presets-label" data-i18n="presetsLabel">Presets:</span>
+      <button class="btn-preset" data-preset="office_up" data-i18n="presetOffice">Office Up-Peak</button>
+      <button class="btn-preset" data-preset="express_mixed" data-i18n="presetExpress">Express Tower</button>
+      <button class="btn-preset" data-preset="basement_burst" data-i18n="presetBasement">Basement Rush</button>
+    </div>
+
+    <div class="legend-items">
+      <span class="legend-item">
+        <span class="legend-dot"></span>
+        <span data-i18n="legendWaiting">Waiting (color = car)</span>
+      </span>
+      <span class="legend-item">
+        <span class="legend-car-solid"></span>
+        <span data-i18n="legendSolid">Moving / Idle</span>
+      </span>
+      <span class="legend-item">
+        <span class="legend-car-open"></span>
+        <span data-i18n="legendOpen">Doors open</span>
+      </span>
+      <span class="legend-item">
+        <span class="legend-tick"></span>
+        <span data-i18n="legendTick">Served floor</span>
+      </span>
+      <span class="kbd-hint mono ltr-inline">Space · ←/→ · R</span>
+    </div>
   </div>
 
   <main id="panelsGrid" class="panels-grid"></main>
+  <div id="carTooltip" class="car-tooltip" hidden></div>
 
   <script src="/static/app.js"></script>
 </body>
