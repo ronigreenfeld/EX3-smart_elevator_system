@@ -72,10 +72,10 @@ const I18N = {
     connecting: "Connecting...",
     connected: "Connected",
     disconnected: "Disconnected",
-    presetsLabel: "Presets:",
-    presetOffice: "Office Up-Peak (3-Way)",
-    presetExpress: "Express Tower (3-Way)",
-    presetBasement: "Basement Rush (3-Way)",
+    presetsLabel: "Quick Scenarios:",
+    presetOffice: "Office Morning Rush (SCAN · ETD · MCT-DDS)",
+    presetExpress: "Express Tower Mixed (FCFS · SCAN · MCT-DDS)",
+    presetBasement: "Basements Surge (FCFS · ETD · MCT-DDS)",
     liveMetrics: "Live Metrics (Completed So Far)",
     finalSummary: "Final Run Summary",
     kpiTtd: "Avg TTD",
@@ -113,6 +113,11 @@ const I18N = {
       scan: "SCAN (LOOK)",
       fcfs: "FCFS (FIFO)",
     },
+    buildings: {
+      "office_20f_4e.json": "Office Tower (20F, 4 Cars)",
+      "express_tower_20f_4e.json": "Express Tower (20F, 2 Local + 2 Express)",
+      "residential_basement_10f_2e.json": "Residential + Basements (-2..8, 2 Cars)",
+    },
   },
   he: {
     brandTitle: "מערכת מעלית חכמה (DDS)",
@@ -134,10 +139,10 @@ const I18N = {
     connecting: "מתחבר...",
     connected: "מחובר",
     disconnected: "מנותק",
-    presetsLabel: "תרחישים:",
-    presetOffice: "שיא בוקר (מרוץ 3)",
-    presetExpress: "מגדל אקספרס (מרוץ 3)",
-    presetBasement: "עומס מרתפים (מרוץ 3)",
+    presetsLabel: "תרחישים מהירים:",
+    presetOffice: "שיא בוקר במשרדים (SCAN · ETD · MCT-DDS)",
+    presetExpress: "מגדל אקספרס מעורב (FCFS · SCAN · MCT-DDS)",
+    presetBasement: "גל עומס במרתפים (FCFS · ETD · MCT-DDS)",
     liveMetrics: "מדדים בזמן אמת (עד כה)",
     finalSummary: "סיכום ריצה סופי",
     kpiTtd: "זמן כולל (TTD)",
@@ -174,6 +179,11 @@ const I18N = {
       etd: "ETD (אנוכי)",
       scan: "SCAN (LOOK)",
       fcfs: "FCFS (FIFO)",
+    },
+    buildings: {
+      "office_20f_4e.json": "מגדל משרדים (20 קומות, 4 מעליות)",
+      "express_tower_20f_4e.json": "מגדל אקספרס (20 קומות, 2 רגילות + 2 אקספרס)",
+      "residential_basement_10f_2e.json": "מגורים + מרתפים (-2..8, 2 מעליות)",
     },
   },
 };
@@ -229,6 +239,10 @@ function profileLabel(profileKey) {
   return I18N[currentLang].profiles[profileKey] || profileKey;
 }
 
+function buildingLabel(cfgFilename) {
+  return (I18N[currentLang].buildings && I18N[currentLang].buildings[cfgFilename]) || cfgFilename;
+}
+
 function formatFloorRanges(sortedFloors) {
   if (!sortedFloors || !sortedFloors.length) return "";
   const parts = [];
@@ -255,6 +269,12 @@ function updateConnBadge() {
 
 function populateDropdownLabels() {
   if (!apiOptions) return;
+
+  const prevCfg = cfgSelect.value || apiOptions.configs[0] || "";
+  cfgSelect.innerHTML = apiOptions.configs
+    .map((c) => `<option value="${c}">${buildingLabel(c)}</option>`)
+    .join("");
+  if (prevCfg) cfgSelect.value = prevCfg;
 
   const prevProfile = profileSelect.value || "up_peak";
   profileSelect.innerHTML = apiOptions.profiles
@@ -351,11 +371,6 @@ function startCurrentSimulation() {
 async function loadOptions() {
   const res = await fetch("/api/configs");
   apiOptions = await res.json();
-
-  cfgSelect.innerHTML = apiOptions.configs
-    .map((c) => `<option value="${c}">${c}</option>`)
-    .join("");
-
   populateDropdownLabels();
 }
 
