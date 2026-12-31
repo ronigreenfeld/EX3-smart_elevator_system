@@ -1,0 +1,67 @@
+{
+  "seed": 505,
+  "building": {
+    "name": "Mercy General Hospital (Held-Out)",
+    "floors": {
+      "min": -1,
+      "max": 15
+    },
+    "metadata": {
+      "building_type": "hospital",
+      "lobby_floor": 0,
+      "occupants": 520,
+      "timezone": "Asia/Jerusalem",
+      "notes": "Held-out evaluation building with 3 standard cars and 1 slow high-capacity bed elevator"
+    },
+    "elevators": [
+      {
+        "id": "H1",
+        "floors": { "min": -1, "max": 15 },
+        "initial_floor": 0,
+        "max_weight_kg": 900,
+        "max_persons": 12,
+        "door_open_s": 2.0,
+        "door_close_s": 2.0,
+        "max_speed_floors_per_s": 2.2,
+        "acceleration_floors_per_s2": 1.0,
+        "boarding_time_s": { "mean": 1.4, "std": 0.35, "min": 0.6 }
+      },
+      {
+        "id": "H2",
+        "floors": { "min": -1, "max": 15 },
+        "initial_floor": 5,
+        "max_weight_kg": 900,
+        "max_persons": 12,
+        "door_open_s": 2.0,
+        "door_close_s": 2.0,
+        "max_speed_floors_per_s": 2.2,
+        "acceleration_floors_per_s2": 1.0,
+        "boarding_time_s": { "mean": 1.4, "std": 0.35, "min": 0.6 }
+      },
+      {
+        "id": "H3",
+        "floors": { "min": -1, "max": 15 },
+        "initial_floor": 11,
+        "max_weight_kg": 900,
+        "max_persons": 12,
+        "door_open_s": 2.0,
+        "door_close_s": 2.0,
+        "max_speed_floors_per_s": 2.2,
+        "acceleration_floors_per_s2": 1.0,
+        "boarding_time_s": { "mean": 1.4, "std": 0.35, "min": 0.6 }
+      },
+      {
+        "id": "H4",
+        "floors": { "min": -1, "max": 15 },
+        "initial_floor": -1,
+        "max_weight_kg": 1600,
+        "max_persons": 16,
+        "door_open_s": 2.8,
+        "door_close_s": 2.8,
+        "max_speed_floors_per_s": 1.2,
+        "acceleration_floors_per_s2": 0.6,
+        "boarding_time_s": { "mean": 2.0, "std": 0.5, "min": 1.0 }
+      }
+    ]
+  }
+}

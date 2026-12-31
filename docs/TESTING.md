@@ -1,7 +1,7 @@
 # Testing & Verification Strategy
 **Smart Elevator Destination Dispatch System**
 
-Verification is structured across six automated layers to guarantee schema compliance, physical correctness, quantitative allocator superiority, and hardware parity.
+Verification is structured across seven automated layers to guarantee schema compliance, physical correctness, quantitative allocator superiority, GUI streaming integrity, and optional hardware parity.
 
 ---
 
@@ -10,11 +10,12 @@ Verification is structured across six automated layers to guarantee schema compl
 | Layer | Location | Objective | Execution |
 |-------|----------|-----------|-----------|
 | **1. Contract Tests** | `tests/test_contract.py` | Strict JSON Schema Draft 2020-12 validation | Every commit |
-| **2. Unit Tests** | `tests/test_unit_*.py` | Kinematics, `FloorSet`, generator, LOOK insertion, allocators | Every commit |
-| **3. Invariant Tests** | `tests/test_invariants.py` | Universal physical & logical laws across full simulations | Every commit |
-| **4. Stress & Edge Tests** | `tests/test_stress.py` | Express zoning, basements, non-contiguous floors, saturation bursts | Pre-merge |
-| **5. Benchmarks & Ablation** | `tests/test_benchmarks.py` | Quantitative comparison (`FCFS`, `SCAN`, `ETD`, `MCT-DDS`) & ablation | M4 / M7 |
-| **6. ESP32 HIL & Resilience** | `tests/test_esp32_hil.py` | Bit-exact PC vs. ESP32 decision parity + timeout/fallback handling | M6 |
+| **2. Unit Tests** | `tests/test_unit_*.py` | Domain models, generator, kinematics, LOOK/FIFO policies, `MCT-DDS` | Every commit |
+| **3. Invariant Tests** | `tests/test_invariants.py` | Universal physical & logical laws across all allocators & configs | Every commit |
+| **4. Stress & Edge Tests** | `tests/test_stress.py` | Express zoning, basements, non-contiguous floors, 100-call burst, weight caps | Pre-merge |
+| **5. Benchmarks & Ablation** | `tests/test_benchmarks.py` | Quantitative comparison (`FCFS`, `SCAN`, `ETD`, `MCT-DDS`) & FCFS regression | M4 / M7 |
+| **6. Web GUI API / WS** | `tests/test_gui_api.py` | REST endpoints, custom building schema validation, 3-way WS streaming | Every commit |
+| **7. ESP32 HIL *(Optional)*** | `tests/test_esp32_hil.py` | Bit-exact PC vs. ESP32 decision parity + timeout/fallback handling | M6 |
 
 ---
 
@@ -42,11 +43,30 @@ Verification is structured across six automated layers to guarantee schema compl
 - **Saturation Burst**: 100 lobby calls within 10 seconds — verifies waiting-passenger retry without loss or capacity breach.
 - **Weight-Bound Car**: `max_persons = 10`, `max_weight_kg = 300` (caps at 4 passengers of `75 kg`).
 
-### 2.5 Benchmarks & Ablation
-- Evaluate `FCFS`, `SCAN`, `ETD`, and `MCT-DDS` across 4 profiles: `Office Up-Peak`, `Office Down-Peak`, `Inter-Floor`, and `Mixed Express Tower`.
-- Track `Avg TTD`, `Avg WT`, `P95 WT`, `Max WT`, `Avg Ride`, and `Stops/Passenger`.
+### 2.5 Benchmarks, Latency (`NFR-1`) & Ablation
+- Evaluate `FCFS`, `SCAN`, `ETD`, and `MCT-DDS` across 5 scenarios: `Office Up-Peak`, `Office Down-Peak`, `Office Inter-Floor`, `Express Mixed`, and `Hospital Held-Out` (heterogeneous unseen fleet).
+- Track `Total TTD`, `Avg TTD`, `Avg WT`, `P95 WT`, `Max WT`, `Avg Ride`, `Stops/Passenger`, and per-call `allocate()` latency (`avg_alloc_ms < 10 ms` per `NFR-1`).
 - Run controlled **Ablation Study** comparing `persons`-weighted marginal delay vs. uniform $n_k = 1$, and evaluating any optional extension (e.g., Up-Peak sectoring) before inclusion.
 
 ### 2.6 ESP32 HIL & Resilience
 - **Parity (`STRICT` mode)**: Run identical scenarios against local `MCT-DDS` and `ESP32TcpAllocator`; assert 100% identical `Response` decisions and latency within budget.
 - **Fault Injection**: Simulate TCP timeout / disconnect; assert `FALLBACK_LOCAL` completes cleanly with `fallback_count > 0`, while `STRICT` raises `ESP32CommunicationError`.
+
+---
+
+## 3. Requirements Traceability Matrix (`SRS.md` → `tests/`)
+
+| Requirement | Description | Verified By |
+|-------------|-------------|-------------|
+| **FR-1** | Strict Draft 2020-12 JSON Schema & CSV contract validation | `tests/test_contract.py`, `tests/test_invariants.py` |
+| **FR-2** | Deterministic, serviceable `RequestGenerator` from `SimulationConfig` | `tests/test_unit_domain_and_generator.py` |
+| **FR-3** | Stateless `IAllocator` (`MCT-DDS`, `FCFS`, `SCAN`, `ETD`) | `tests/test_unit_mct_dds.py`, `tests/test_benchmarks.py` |
+| **FR-4** | Analytical DES simulation & `OutputCsvRow` export (`ASSIGN`/`PICKUP`/`DROPOFF`) | `tests/test_unit_simulator.py`, `tests/test_invariants.py` |
+| **FR-5** | Full-car safety (zero lost passengers, zero capacity breach, no door loop) | `tests/test_stress.py`, `tests/test_invariants.py` |
+| **FR-6** | Pure-observer Web GUI (REST, 3-way WS streaming, Custom Building) | `tests/test_gui_api.py` |
+| **FR-7** | ESP32 remote allocator with timeout & fallback *(optional M6)* | `tests/test_esp32_hil.py` *(planned M6)* |
+| **NFR-1** | Real-time allocation latency (`< 10 ms` Python, `< 0.5 ms` ESP32) | `tests/test_benchmarks.py` (`avg_alloc_ms`, `max_alloc_ms`) |
+| **NFR-2** | Static-memory `MCTDDSCore` on ESP32 *(optional M6)* | `esp32/` C++ parity harness *(planned M6)* |
+| **NFR-3** | Stateless `ElevatorState[]` contract (zero state drift) | `tests/test_contract.py`, `tests/test_unit_mct_dds.py` |
+| **NFR-4** | Byte-exact determinism for identical `seed` + inputs | `tests/test_invariants.py` |
+| **NFR-5** | Schema purity (non-schema options passed via CLI only) | `tests/test_contract.py` (`additionalProperties: false`) |

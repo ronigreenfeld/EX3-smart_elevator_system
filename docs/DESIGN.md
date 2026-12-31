@@ -132,11 +132,11 @@ sequenceDiagram
 │   ├── io/                     # ContractValidator, ConfigLoader, CSV I/O
 │   ├── generator/              # RequestGenerator
 │   ├── simulator/              # Kinematics, ElevatorCar, SimulationEngine
-│   ├── allocators/             # IAllocator, FCFS, SCAN, ETD, MCT-DDS, ESP32TcpAllocator
+│   ├── allocators/             # IAllocator, FCFS, SCAN, ETD, MCT-DDS (+ ESP32TcpAllocator planned M6)
 │   ├── analytics/              # MetricsCalculator, BenchmarkRunner
 │   ├── gui/                    # FastAPI + WebSocket + HTML5 Canvas
 │   └── cli.py                  # Unified CLI entry point
-├── esp32/                      # C++ Arduino/PlatformIO firmware
+├── esp32/                      # C++ Arduino/PlatformIO firmware (planned M6)
 └── tests/                      # pytest suite
 ```
 
@@ -228,6 +228,7 @@ classDiagram
     class IQueuePolicy {
         <<interface>>
         +insert(start_floor: int, queue: list~int~, src: int, dst: int, force_after_first: bool) list~int~
+        +insert_stop(start_floor: int, queue: list~int~, stop: int) list~int~
     }
 
     class FIFOQueuePolicy
@@ -243,7 +244,7 @@ classDiagram
 
     class MCTDDSAllocator {
         +nominal_weight_kg: float
-        +estimate_etas(spec: ElevatorSpec, start_floor: int, start_time_s: float, queue: list~int~) list~float~
+        +weight_by_persons: bool
         +score_elevator(spec: ElevatorSpec, state: ElevatorState, request: Request, force_after_first: bool) float
     }
 
@@ -262,7 +263,7 @@ classDiagram
         +queue: list~int~
         +onboard: list~Passenger~
         +waiting_assigned: list~Passenger~
-        +assign_passenger(passenger: Passenger, now_s: float) None
+        +assign_passenger(passenger: Passenger, now_s: float) bool
         +position_and_velocity(now_s: float) tuple~float, float~
         +next_committable_floor(now_s: float) int
         +to_state(now_s: float) ElevatorState
@@ -333,20 +334,21 @@ stateDiagram-v2
 - `RequestGenerator(config: SimulationConfig)`: `generate(duration_s: float = 1800.0, profile: str | None = None, rate_per_min: float | None = None) -> list[Request]`.
 
 ### `src/simulator/`
-- `Kinematics`: `travel_time(delta_floors, max_speed, accel) -> float`, `braking_distance(velocity, accel) -> float`, `position_and_velocity(start_floor, target_floor, elapsed_s, max_speed, accel) -> tuple[float, float]`, `next_committable_floor(pos, velocity, accel, floor_set, target_floor=None) -> int`.
-- `IQueuePolicy` (`FIFOQueuePolicy`, `LOOKQueuePolicy`): `insert(start_floor, queue, src, dst, force_after_first=False) -> list[int]`.
-- `ElevatorCar(spec: ElevatorSpec, queue_policy: IQueuePolicy)`: `assign_passenger(passenger, now_s)`, `position_and_velocity(now_s)`, `next_committable_floor(now_s) -> int`, `to_state(now_s) -> ElevatorState`.
-- `SimulationEngine(config, allocator, nominal_weight_kg=75.0)`: priority-queue DES `run(requests, sample_dt_s=None, on_frame=None) -> SimulationResult`.
+- `Kinematics`: `travel_time(delta_floors, max_speed, accel) -> float`, `braking_distance(velocity, accel) -> float`, `build_segment(...) -> MotionSegment`, `position_and_velocity(start_floor, target_floor, elapsed_s, max_speed, accel) -> tuple[float, float]`, `next_committable_floor(pos, velocity, accel, floor_set, target_floor=None) -> int`.
+- `IQueuePolicy` (`FIFOQueuePolicy`, `LOOKQueuePolicy`): `insert(start_floor, queue, src, dst, force_after_first=False) -> list[int]`, `insert_stop(start_floor, queue, stop) -> list[int]`.
+- `ElevatorCar(spec: ElevatorSpec, queue_policy: IQueuePolicy)`: `assign_passenger(passenger, now_s)`, `perform_boarding(now_s, rng)`, `position_and_velocity(now_s)`, `next_committable_floor(now_s) -> int`, `to_state(now_s) -> ElevatorState`.
+- `SimulationEngine(config, allocator, nominal_weight_kg=75.0)`: priority-queue DES `run(requests, sample_dt_s=None, on_frame=None, state_observer=None) -> SimulationResult`. `FrameSnapshot` carries continuous car states, waiting passenger `(elevator_id, dst)` details, and live incremental KPIs.
 
 ### `src/allocators/`
 - `IAllocator` (ABC): `queue_policy() -> IQueuePolicy`, `initialize(config)`, `allocate(request, elevator_states) -> Response`, `close()`.
-- `FCFSAllocator` (`FIFOQueuePolicy`), `SCANAllocator` (`LOOKQueuePolicy`), `ETDAllocator` (`LOOKQueuePolicy`), `MCTDDSAllocator(nominal_weight_kg=75.0)` (`LOOKQueuePolicy`).
-- `ESP32TcpAllocator(host, port=5000, timeout_ms=500, fallback_mode="FALLBACK_LOCAL", fallback_allocator=None)` (`LOOKQueuePolicy`).
+- Shared helpers (`src/allocators/base.py`): `has_capacity`, `match_old_to_new_indices` ($O(S)$ two-pointer subsequence match), `find_src_dst_indices`, `estimate_etas(..., merged_indices)`.
+- `FCFSAllocator` (`FIFOQueuePolicy`), `SCANAllocator` (`LOOKQueuePolicy`), `ETDAllocator` (`LOOKQueuePolicy`), `MCTDDSAllocator(nominal_weight_kg=75.0, weight_by_persons=True)` (`LOOKQueuePolicy`).
+- `ESP32TcpAllocator` *(optional M6 extension)*: `__init__(host, port=5000, timeout_ms=500, fallback_mode="FALLBACK_LOCAL", fallback_allocator=None)`.
 
 ### `src/analytics/` & `src/gui/`
-- `MetricsCalculator.compute(output_rows) -> SimulationMetrics`.
-- `BenchmarkRunner.run_suite(config_paths, allocators, duration_s) -> list[BenchmarkRow]`.
-- `SimulationServer`: `GET /`, `GET /api/configs`, `POST /api/benchmark`, `WS /ws/simulate`.
+- `MetricsCalculator.compute(output_rows) -> SimulationMetrics` (computes true intermediate stops strictly between `PICKUP` and `DROPOFF`).
+- `BenchmarkRunner`: `run_suite(...) -> list[BenchmarkRow]`, `run_multi_seed_suite(..., seeds) -> list[MultiSeedBenchmarkRow]`.
+- `SimulationServer` (`src/gui/server.py`): `GET /`, `GET /api/configs`, `POST /api/custom-config` (schema-validated dynamic building builder), `POST /api/benchmark`, `WS /ws/simulate` (pure-observer 1–3 way comparison streaming).
 
 ### `esp32/` (Embedded C++)
 - **Core Allocator (`MCTDDSCore`)**: Strictly static fixed-size arrays (zero `malloc`/`new`):
