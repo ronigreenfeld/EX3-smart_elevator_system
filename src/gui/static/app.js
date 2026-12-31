@@ -97,6 +97,7 @@ const I18N = {
     ttQueue: "Queue",
     ttEmpty: "Empty",
     ttFloorQueue: (fl) => `Floor ${fl} Waiting Queue`,
+    ttMore: (n) => `+${n} more`,
     errorPrefix: "Simulation error: ",
     langToggleLabel: "עברית",
     hideSettings: "▲ Settings",
@@ -142,8 +143,8 @@ const I18N = {
     run: "הרץ",
     play: "הפעל",
     pause: "השהה",
-    stepBack: "צעד אחורה ◀",
-    step: "▶ צעד קדימה",
+    stepBack: "◀ צעד אחורה",
+    step: "צעד קדימה ▶",
     reset: "איפוס",
     speed: "מהירות",
     connecting: "מתחבר...",
@@ -155,10 +156,10 @@ const I18N = {
     presetBasement: "גל עומס במרתפים (FCFS · ETD · MCT-DDS)",
     liveMetrics: "מדדים בזמן אמת (עד כה)",
     finalSummary: "סיכום ריצה סופי",
-    kpiTtd: "זמן כולל (TTD)",
-    kpiWt: "המתנה ממוצעת",
+    kpiTtd: "זמן כולל",
+    kpiWt: "המתנה",
     kpiP95: "המתנה P95",
-    kpiSp: "עצירות לנוסע",
+    kpiSp: "עצירות/נוסע",
     kpiStops: "סך עצירות",
     statWait: (n) => `ממתינים ${n}`,
     statRide: (n) => `בנסיעה ${n}`,
@@ -174,6 +175,7 @@ const I18N = {
     ttQueue: "תור עצירות",
     ttEmpty: "ריק",
     ttFloorQueue: (fl) => `ממתינים בקומה ${fl}`,
+    ttMore: (n) => `+${n} נוספים`,
     errorPrefix: "שגיאת סימולציה: ",
     langToggleLabel: "EN",
     hideSettings: "▲ הגדרות",
@@ -566,7 +568,7 @@ function attachCanvasTooltip(node) {
         .join("");
       const extra =
         hitWait.items.length > 8
-          ? `<div class="tt-row"><span>+${hitWait.items.length - 8} more</span><strong></strong></div>`
+          ? `<div class="tt-row"><span>${t("ttMore")(hitWait.items.length - 8)}</span><strong></strong></div>`
           : "";
       carTooltip.innerHTML = `
         <div class="tt-head"><span>${t("ttFloorQueue")(hitWait.floor)}</span></div>
@@ -753,14 +755,16 @@ function drawBuildingCanvas(node, meta, frame) {
   const canvas = node.canvas;
   const dpr = window.devicePixelRatio || 1;
   const rect = canvas.getBoundingClientRect();
-  const w = Math.max(300, rect.width);
-  const h = Math.max(420, rect.height);
+  const w = Math.floor(rect.width);
+  const h = Math.floor(rect.height);
+  if (w < 50 || h < 50) return;
   if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
   }
   const ctx = canvas.getContext("2d");
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.direction = "ltr";
   ctx.clearRect(0, 0, w, h);
 
   const floors = meta.floors;
@@ -1056,6 +1060,12 @@ document.addEventListener("keydown", (evt) => {
   } else if (evt.key === "r" || evt.key === "R") {
     evt.preventDefault();
     sendCmd({ cmd: "reset" });
+  }
+});
+
+window.addEventListener("resize", () => {
+  if (lastFrameMsg) {
+    renderFrameMessage(lastFrameMsg);
   }
 });
 
