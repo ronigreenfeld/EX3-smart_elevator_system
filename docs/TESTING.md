@@ -15,7 +15,7 @@ Verification is structured across seven automated layers to guarantee schema com
 | **4. Stress & Edge Tests** | `tests/test_stress.py` | Express zoning, basements, non-contiguous floors, 100-call burst, weight caps | Pre-merge |
 | **5. Benchmarks & Ablation** | `tests/test_benchmarks.py` | Quantitative comparison (`FCFS`, `SCAN`, `ETD`, `MCT-DDS`) & FCFS regression | M4 / M7 |
 | **6. Web GUI API / WS** | `tests/test_gui_api.py` | REST endpoints, custom building schema validation, 3-way WS streaming | Every commit |
-| **7. ESP32 HIL *(Optional)*** | `tests/test_esp32_hil.py` | Bit-exact PC vs. ESP32 decision parity + timeout/fallback handling | M6 |
+| **7. ESP32 HIL** | `tests/test_esp32_hil.py` | Bit-exact PC vs. ESP32 decision parity + timeout/fallback/circuit-breaker | Every commit (live HW via `ESP32_HOST`) |
 
 ---
 
@@ -64,9 +64,9 @@ Verification is structured across seven automated layers to guarantee schema com
 | **FR-4** | Analytical DES simulation & `OutputCsvRow` export (`ASSIGN`/`PICKUP`/`DROPOFF`) | `tests/test_unit_simulator.py`, `tests/test_invariants.py` |
 | **FR-5** | Full-car safety (zero lost passengers, zero capacity breach, no door loop) | `tests/test_stress.py`, `tests/test_invariants.py` |
 | **FR-6** | Pure-observer Web GUI (REST, 3-way WS streaming, Custom Building) | `tests/test_gui_api.py` |
-| **FR-7** | ESP32 remote allocator with timeout & fallback *(optional M6)* | `tests/test_esp32_hil.py` *(planned M6)* |
+| **FR-7** | ESP32 remote allocator with timeout, fallback & circuit breaker | `tests/test_esp32_hil.py` (mock TCP + live `ESP32_HOST` HIL) |
 | **NFR-1** | Real-time allocation latency (`< 10 ms` Python, `< 0.5 ms` ESP32) | `tests/test_benchmarks.py` (`avg_alloc_ms`, `max_alloc_ms`) |
-| **NFR-2** | Static-memory `MCTDDSCore` on ESP32 *(optional M6)* | `esp32/` C++ parity harness *(planned M6)* |
+| **NFR-2** | Static-memory `MCTDDSCore` on ESP32 (zero heap in core) | `esp32/include/mct_dds_core.h`, `esp32/test_pc_parity/parity_runner.cpp`, live ESP32-S3-Zero HIL |
 | **NFR-3** | Stateless `ElevatorState[]` contract (zero state drift) | `tests/test_contract.py`, `tests/test_unit_mct_dds.py` |
 | **NFR-4** | Byte-exact determinism for identical `seed` + inputs | `tests/test_invariants.py` |
 | **NFR-5** | Schema purity (non-schema options passed via CLI only) | `tests/test_contract.py` (`additionalProperties: false`) |

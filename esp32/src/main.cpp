@@ -8,6 +8,9 @@
 #include "mct_dds_core.h"
 #include "secrets.h"
 
+// Official Arduino-ESP32 macro: give loopTask 16 KB stack for ArduinoJson v7 + TCP
+SET_LOOP_TASK_STACK_SIZE(16 * 1024);
+
 namespace {
 
 constexpr size_t RX_BUF_SIZE = 8192;
@@ -18,6 +21,8 @@ bool g_rx_overflow = false;
 WiFiServer g_server(TCP_SERVER_PORT);
 WiFiClient g_client;
 dds::MCTDDSCore g_core;
+dds::ElevatorSpecFixed g_init_specs[dds::MAX_ELEVATORS];
+dds::ElevatorStateFixed g_alloc_states[dds::MAX_ELEVATORS];
 
 bool parse_floor_set(JsonVariantConst raw, dds::FloorSetFixed& out) {
     if (raw.is<JsonObjectConst>()) {
@@ -47,11 +52,11 @@ void handle_init(JsonDocument& doc, WiFiClient& client) {
         return;
     }
 
-    dds::ElevatorSpecFixed specs[dds::MAX_ELEVATORS];
     int count = 0;
     for (JsonObjectConst e : elevs) {
         if (count >= dds::MAX_ELEVATORS) break;
-        auto& sp = specs[count];
+        auto& sp = g_init_specs[count];
+        sp = dds::ElevatorSpecFixed{};
         const char* eid = e["id"] | "";
         std::strncpy(sp.id, eid, dds::MAX_ID_LEN - 1);
         sp.id[dds::MAX_ID_LEN - 1] = '\0';
@@ -68,7 +73,7 @@ void handle_init(JsonDocument& doc, WiFiClient& client) {
     }
 
     const double nominal_w = doc["nominal_weight_kg"] | 75.0;
-    g_core.init(specs, count, nominal_w, true);
+    g_core.init(g_init_specs, count, nominal_w, true);
     client.print("{\"status\":\"OK\"}\n");
 }
 
@@ -88,11 +93,11 @@ void handle_allocate(JsonDocument& doc, WiFiClient& client) {
     req.src = req_obj["src"] | 0;
     req.dst = req_obj["dst"] | 0;
 
-    dds::ElevatorStateFixed states[dds::MAX_ELEVATORS];
     int st_count = 0;
     for (JsonObjectConst s : st_arr) {
         if (st_count >= dds::MAX_ELEVATORS) break;
-        auto& st = states[st_count];
+        auto& st = g_alloc_states[st_count];
+        st = dds::ElevatorStateFixed{};
         const char* eid = s["elevator_id"] | "";
         std::strncpy(st.elevator_id, eid, dds::MAX_ID_LEN - 1);
         st.elevator_id[dds::MAX_ID_LEN - 1] = '\0';
@@ -113,7 +118,7 @@ void handle_allocate(JsonDocument& doc, WiFiClient& client) {
         ++st_count;
     }
 
-    dds::ResponseFixed resp = g_core.allocate(req, states, st_count);
+    dds::ResponseFixed resp = g_core.allocate(req, g_alloc_states, st_count);
     if (!resp.ok) {
         client.print("{\"error\":\"No eligible elevator\"}\n");
         return;
@@ -186,7 +191,7 @@ void setup() {
 
 void loop() {
     // Always accept a new incoming client (prevents dead half-open TCP socket from locking server)
-    WiFiClient incoming = g_server.available();
+    WiFiClient incoming = g_server.accept();
     if (incoming) {
         if (g_client) {
             g_client.stop();

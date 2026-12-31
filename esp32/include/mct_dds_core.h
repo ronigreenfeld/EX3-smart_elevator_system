@@ -325,26 +325,23 @@ public:
         const RequestFixed& req,
         bool force_after_first
     ) const {
-        int new_q[MAX_QUEUE];
         int new_len = insert_look(
             state.floor, state.queue, state.queue_len, req.src, req.dst,
-            force_after_first, new_q
+            force_after_first, scratch_new_q_
         );
 
         // O(S) two-pointer subsequence match BEFORE estimate_etas
-        int match_old[MAX_QUEUE];
-        int match_new[MAX_QUEUE];
         bool is_matched_new[MAX_QUEUE] = {false};
         int match_count = 0;
         int j = 0;
         for (int i = 0; i < state.queue_len; ++i) {
             int old_fl = state.queue[i];
-            while (j < new_len && new_q[j] != old_fl) {
+            while (j < new_len && scratch_new_q_[j] != old_fl) {
                 ++j;
             }
             if (j < new_len) {
-                match_old[match_count] = i;
-                match_new[match_count] = j;
+                scratch_match_old_[match_count] = i;
+                scratch_match_new_[match_count] = j;
                 is_matched_new[j] = true;
                 ++match_count;
                 ++j;
@@ -352,7 +349,9 @@ public:
         }
 
         int src_idx = 0, dst_idx = 0;
-        find_src_dst_indices(new_q, new_len, req.src, req.dst, force_after_first, src_idx, dst_idx);
+        find_src_dst_indices(
+            scratch_new_q_, new_len, req.src, req.dst, force_after_first, src_idx, dst_idx
+        );
 
         bool merged_flags[MAX_QUEUE] = {false};
         if (src_idx >= 0 && src_idx < new_len && is_matched_new[src_idx]) {
@@ -362,20 +361,23 @@ public:
             merged_flags[dst_idx] = true;
         }
 
-        double etas_after[MAX_QUEUE];
-        estimate_etas(spec, state.floor, req.time_s, new_q, new_len, merged_flags, etas_after);
-        const double t_new = etas_after[dst_idx] - req.time_s;
+        estimate_etas(
+            spec, state.floor, req.time_s, scratch_new_q_, new_len, merged_flags, scratch_etas_after_
+        );
+        const double t_new = scratch_etas_after_[dst_idx] - req.time_s;
 
         if (state.queue_len == 0) {
             return t_new;
         }
 
-        double etas_before[MAX_QUEUE];
-        estimate_etas(spec, state.floor, req.time_s, state.queue, state.queue_len, nullptr, etas_before);
+        estimate_etas(
+            spec, state.floor, req.time_s, state.queue, state.queue_len, nullptr, scratch_etas_before_
+        );
 
         double total_stop_delay = 0.0;
         for (int m = 0; m < match_count; ++m) {
-            double delay = etas_after[match_new[m]] - etas_before[match_old[m]];
+            double delay =
+                scratch_etas_after_[scratch_match_new_[m]] - scratch_etas_before_[scratch_match_old_[m]];
             if (delay > 0.0) {
                 total_stop_delay += delay;
             }
@@ -487,6 +489,13 @@ private:
     int spec_count_ = 0;
     double nominal_weight_kg_ = 75.0;
     bool weight_by_persons_ = true;
+
+    // Static scratch buffers (stored in BSS/member memory, not on loopTask stack)
+    mutable int scratch_new_q_[MAX_QUEUE] = {0};
+    mutable int scratch_match_old_[MAX_QUEUE] = {0};
+    mutable int scratch_match_new_[MAX_QUEUE] = {0};
+    mutable double scratch_etas_after_[MAX_QUEUE] = {0.0};
+    mutable double scratch_etas_before_[MAX_QUEUE] = {0.0};
 
     int find_spec_index(const char* eid) const {
         for (int i = 0; i < spec_count_; ++i) {

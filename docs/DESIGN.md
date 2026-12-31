@@ -132,12 +132,12 @@ sequenceDiagram
 │   ├── io/                     # ContractValidator, ConfigLoader, CSV I/O
 │   ├── generator/              # RequestGenerator
 │   ├── simulator/              # Kinematics, ElevatorCar, SimulationEngine
-│   ├── allocators/             # IAllocator, FCFS, SCAN, ETD, MCT-DDS (+ ESP32TcpAllocator planned M6)
+│   ├── allocators/             # IAllocator, FCFS, SCAN, ETD, MCT-DDS, ESP32TcpAllocator
 │   ├── analytics/              # MetricsCalculator, BenchmarkRunner
 │   ├── gui/                    # FastAPI + WebSocket + HTML5 Canvas
 │   └── cli.py                  # Unified CLI entry point
-├── esp32/                      # C++ Arduino/PlatformIO firmware (planned M6)
-└── tests/                      # pytest suite
+├── esp32/                      # C++17 PlatformIO firmware for ESP32-S3-Zero + PC parity harness
+└── tests/                      # pytest suite (82 tests: 81 offline + 1 live ESP32 HIL)
 ```
 
 ---
@@ -343,7 +343,7 @@ stateDiagram-v2
 - `IAllocator` (ABC): `queue_policy() -> IQueuePolicy`, `initialize(config)`, `allocate(request, elevator_states) -> Response`, `close()`.
 - Shared helpers (`src/allocators/base.py`): `has_capacity`, `match_old_to_new_indices` ($O(S)$ two-pointer subsequence match), `find_src_dst_indices`, `estimate_etas(..., merged_indices)`.
 - `FCFSAllocator` (`FIFOQueuePolicy`), `SCANAllocator` (`LOOKQueuePolicy`), `ETDAllocator` (`LOOKQueuePolicy`), `MCTDDSAllocator(nominal_weight_kg=75.0, weight_by_persons=True)` (`LOOKQueuePolicy`).
-- `ESP32TcpAllocator` *(optional M6 extension)*: `__init__(host, port=5000, timeout_ms=500, fallback_mode="FALLBACK_LOCAL", fallback_allocator=None)`.
+- `ESP32TcpAllocator`: `__init__(host="elevator-esp32.local", port=5000, timeout_ms=500, fallback_mode="FALLBACK_LOCAL", fallback_allocator=None, nominal_weight_kg=75.0, reconnect_cooldown_s=10.0)` — persistent `TCP_NODELAY` NDJSON client with IPv4-preferred mDNS resolution and circuit-breaker cooldown.
 
 ### `src/analytics/` & `src/gui/`
 - `MetricsCalculator.compute(output_rows) -> SimulationMetrics` (computes true intermediate stops strictly between `PICKUP` and `DROPOFF`).
@@ -356,4 +356,4 @@ stateDiagram-v2
   - Floor representation (never indexed by raw floor number, supporting negative basements and high-rise floors): `struct FloorSetFixed { bool is_range; int min_floor; int max_floor; int floors[MAX_FLOORS]; int floor_count; bool serves(int floor) const; };`.
   - `MCTDDSCore::init(const ElevatorSpecFixed* specs, int count)`
   - `MCTDDSCore::allocate(const RequestFixed& req, const ElevatorStateFixed* states, int count) const -> ResponseFixed`
-- **Transport (`TcpJsonServer`)**: Uses **ArduinoJson v7** (`JsonDocument`, bounded by an `8192 B` RX line buffer with `\n` framing, partial-read accumulation, and explicit `DeserializationError::NoMemory` handling).
+- **Transport (`main.cpp`)**: Uses **ArduinoJson v7** (`JsonDocument`, bounded by an `8192 B` RX line buffer with `\n` framing, overflow line-drain guard, and explicit `DeserializationError::NoMemory` handling), `WiFi.setSleep(false)`, `TCP_NODELAY`, mDNS (`elevator-esp32.local`), and `SET_LOOP_TASK_STACK_SIZE(16 * 1024)`.

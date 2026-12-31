@@ -82,7 +82,15 @@ class ESP32TcpAllocator(IAllocator):
 
     def _connect(self) -> None:
         self._close_socket()
-        sock = socket.create_connection((self.host, self.port), timeout=self._timeout_s())
+        # Prefer IPv4 resolution (avoids Windows mDNS IPv6 link-local connect timeouts)
+        try:
+            infos = socket.getaddrinfo(self.host, self.port, socket.AF_INET, socket.SOCK_STREAM)
+            addr = infos[0][4]
+            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            sock.settimeout(self._timeout_s())
+            sock.connect(addr)
+        except OSError:
+            sock = socket.create_connection((self.host, self.port), timeout=self._timeout_s())
         sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         self._sock = sock
 
