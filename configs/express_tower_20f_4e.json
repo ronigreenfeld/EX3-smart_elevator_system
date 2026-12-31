@@ -1,0 +1,67 @@
+{
+  "seed": 101,
+  "building": {
+    "name": "Apex Express Tower",
+    "floors": {
+      "min": 0,
+      "max": 20
+    },
+    "metadata": {
+      "building_type": "mixed",
+      "lobby_floor": 0,
+      "occupants": 800,
+      "timezone": "Asia/Jerusalem",
+      "notes": "2 local cars (0-10) and 2 express cars (0, 11-20)"
+    },
+    "elevators": [
+      {
+        "id": "L1",
+        "floors": { "min": 0, "max": 10 },
+        "initial_floor": 0,
+        "max_weight_kg": 750,
+        "max_persons": 10,
+        "door_open_s": 2.0,
+        "door_close_s": 2.0,
+        "max_speed_floors_per_s": 1.8,
+        "acceleration_floors_per_s2": 0.9,
+        "boarding_time_s": { "mean": 1.1, "std": 0.25, "min": 0.5 }
+      },
+      {
+        "id": "L2",
+        "floors": { "min": 0, "max": 10 },
+        "initial_floor": 5,
+        "max_weight_kg": 750,
+        "max_persons": 10,
+        "door_open_s": 2.0,
+        "door_close_s": 2.0,
+        "max_speed_floors_per_s": 1.8,
+        "acceleration_floors_per_s2": 0.9,
+        "boarding_time_s": { "mean": 1.1, "std": 0.25, "min": 0.5 }
+      },
+      {
+        "id": "X1",
+        "floors": [0, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20],
+        "initial_floor": 0,
+        "max_weight_kg": 900,
+        "max_persons": 12,
+        "door_open_s": 1.8,
+        "door_close_s": 1.8,
+        "max_speed_floors_per_s": 3.0,
+        "acceleration_floors_per_s2": 1.2,
+        "boarding_time_s": { "mean": 1.0, "std": 0.2, "min": 0.4 }
+      },
+      {
+        "id": "X2",
+        "floors": [0, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20],
+        "initial_floor": 15,
+        "max_weight_kg": 900,
+        "max_persons": 12,
+        "door_open_s": 1.8,
+        "door_close_s": 1.8,
+        "max_speed_floors_per_s": 3.0,
+        "acceleration_floors_per_s2": 1.2,
+        "boarding_time_s": { "mean": 1.0, "std": 0.2, "min": 0.4 }
+      }
+    ]
+  }
+}

@@ -1,0 +1,68 @@
+{
+  "seed": 42,
+  "building": {
+    "name": "Horizon Office Tower",
+    "address": "100 Innovation Blvd",
+    "floors": {
+      "min": 0,
+      "max": 20
+    },
+    "metadata": {
+      "building_type": "office",
+      "lobby_floor": 0,
+      "occupants": 600,
+      "timezone": "Asia/Jerusalem",
+      "notes": "20-story office building with 4 homogeneous elevators"
+    },
+    "elevators": [
+      {
+        "id": "E1",
+        "floors": { "min": 0, "max": 20 },
+        "initial_floor": 0,
+        "max_weight_kg": 800,
+        "max_persons": 10,
+        "door_open_s": 2.0,
+        "door_close_s": 2.0,
+        "max_speed_floors_per_s": 2.0,
+        "acceleration_floors_per_s2": 1.0,
+        "boarding_time_s": { "mean": 1.2, "std": 0.3, "min": 0.5 }
+      },
+      {
+        "id": "E2",
+        "floors": { "min": 0, "max": 20 },
+        "initial_floor": 5,
+        "max_weight_kg": 800,
+        "max_persons": 10,
+        "door_open_s": 2.0,
+        "door_close_s": 2.0,
+        "max_speed_floors_per_s": 2.0,
+        "acceleration_floors_per_s2": 1.0,
+        "boarding_time_s": { "mean": 1.2, "std": 0.3, "min": 0.5 }
+      },
+      {
+        "id": "E3",
+        "floors": { "min": 0, "max": 20 },
+        "initial_floor": 10,
+        "max_weight_kg": 800,
+        "max_persons": 10,
+        "door_open_s": 2.0,
+        "door_close_s": 2.0,
+        "max_speed_floors_per_s": 2.0,
+        "acceleration_floors_per_s2": 1.0,
+        "boarding_time_s": { "mean": 1.2, "std": 0.3, "min": 0.5 }
+      },
+      {
+        "id": "E4",
+        "floors": { "min": 0, "max": 20 },
+        "initial_floor": 15,
+        "max_weight_kg": 800,
+        "max_persons": 10,
+        "door_open_s": 2.0,
+        "door_close_s": 2.0,
+        "max_speed_floors_per_s": 2.0,
+        "acceleration_floors_per_s2": 1.0,
+        "boarding_time_s": { "mean": 1.2, "std": 0.3, "min": 0.5 }
+      }
+    ]
+  }
+}
