@@ -120,8 +120,9 @@ See [docs/RESULTS.md](docs/RESULTS.md) for the complete 5-seed `mean ± std` tab
 |----------|-------|
 | [docs/SRS.md](docs/SRS.md) | Statement of Work, optimization problem formulation, kinematics, FR/NFRs, and `MCT-DDS` algorithm specification |
 | [docs/DESIGN.md](docs/DESIGN.md) | Software Design Document — **Part A: High-Level Design (HLD)** & **Part B: Low-Level Design (LLD)** |
-| [docs/TESTING.md](docs/TESTING.md) | 7-layer verification strategy (Contract, Unit, Invariants, Stress, Benchmarks & Latency, GUI API/WS, optional HIL) |
+| [docs/TESTING.md](docs/TESTING.md) | 7-layer verification strategy (Contract, Unit, Invariants, Stress, Benchmarks & Latency, GUI API/WS, ESP32 HIL) |
 | [docs/RESULTS.md](docs/RESULTS.md) | 5-seed quantitative benchmark results, ablation analysis, trade-offs, and conclusions |
+| [esp32/README.md](esp32/README.md) | ESP32-S3-Zero firmware build, flashing, Wi-Fi setup, and PC C++ parity instructions |
 | [schemas/shared_class_contract.schema.json](schemas/shared_class_contract.schema.json) | Authoritative Draft 2020-12 JSON Schema contract |
 
 ---
