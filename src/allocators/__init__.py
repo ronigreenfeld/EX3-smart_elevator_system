@@ -8,9 +8,12 @@ from src.allocators.base import (
     match_old_to_new_indices,
 )
 from src.allocators.baselines import ETDAllocator, FCFSAllocator, SCANAllocator
+from src.allocators.esp32_tcp import ESP32CommunicationError, ESP32TcpAllocator
 from src.allocators.mct_dds import MCTDDSAllocator
 
 __all__ = [
+    "ESP32CommunicationError",
+    "ESP32TcpAllocator",
     "ETDAllocator",
     "FCFSAllocator",
     "IAllocator",

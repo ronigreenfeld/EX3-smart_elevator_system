@@ -12,7 +12,8 @@ End-to-end real-time **Destination Dispatch System (DDS)** for multi-story build
 - **Analytical Discrete-Event Simulator (DES)**: Exact triangular/trapezoidal kinematics, braking commit-point (`Next Committable Floor`), stochastic `boarding_time_s` sampling, hard person & weight capacity enforcement, and local/express floor zoning.
 - **Strict JSON Schema Compliance**: 100% aligned with Draft 2020-12 contract ([schemas/shared_class_contract.schema.json](schemas/shared_class_contract.schema.json)) across `SimulationConfig`, `RequestsCsvRow`, `ElevatorState`, `Response`, and `OutputCsvRow`.
 - **Interactive Bilingual Web GUI (EN / עברית)**: Pure-observer FastAPI + WebSocket + HTML5 Canvas visualizer featuring a **3-way algorithm race**, live progress bars, destination-badged waiting queues, live incremental KPIs, hover tooltips, quick presets, and a dynamic **Custom Building Builder + JSON Export**.
-- **Comprehensive Test Suite**: 75 automated `pytest` tests covering JSON Schema contracts, unit physics, simulation invariants, saturation stress, multi-seed benchmarks & latency, CLI tools, and Web GUI API/WebSocket streaming.
+- **ESP32-S3-Zero Hardware-in-the-Loop (HIL)**: Pure C++17 static-memory `MCTDDSCore` (64-bit `double`, zero heap) running over Wi-Fi TCP (NDJSON + mDNS `elevator-esp32.local`), verified for **100% bit-exact output parity** against Python across 3 buildings (`~20 ms` avg Wi-Fi RTT, `0` fallbacks).
+- **Comprehensive Test Suite**: 82 automated `pytest` tests (`81 passed, 1 skipped` offline; `82 passed` with live ESP32-S3-Zero connected) covering JSON Schema contracts, unit physics, simulation invariants, saturation stress, multi-seed benchmarks & latency, CLI tools, Web GUI API/WS streaming, and ESP32 TCP/HIL parity.
 
 ---
 
@@ -25,9 +26,13 @@ pip install -e ".[dev]"
 
 ### 2. Run the Full Test Suite
 ```bash
+# Offline (no hardware required)
 python -m pytest
+
+# With live ESP32-S3-Zero connected on Wi-Fi
+ESP32_HOST=elevator-esp32.local python -m pytest
 ```
-Expected output: **`75 passed`** (contract validation, unit physics, simulation invariants, saturation stress, multi-seed benchmarks & latency, CLI tools, and Web GUI API/WebSocket tests).
+Expected output: **`81 passed, 1 skipped`** offline (or **`82 passed`** with `ESP32_HOST` set), covering contract validation, unit physics, simulation invariants, saturation stress, multi-seed benchmarks & latency, CLI tools, Web GUI API/WebSocket tests, and ESP32 TCP/HIL parity.
 
 ### 3. Launch the Interactive Web GUI
 ```bash
@@ -45,6 +50,9 @@ python -m src.cli generate --config configs/office_20f_4e.json --output outputs/
 
 # Run a simulation and export OutputCsvRow CSV
 python -m src.cli simulate --config configs/office_20f_4e.json --requests outputs/requests.csv --output outputs/output.csv --algorithm mct_dds
+
+# Run a simulation delegating live allocation to an ESP32-S3-Zero over Wi-Fi TCP
+python -m src.cli simulate --config configs/office_20f_4e.json --requests outputs/requests.csv --output outputs/output_esp32.csv --algorithm esp32 --esp-host elevator-esp32.local --esp-mode STRICT
 
 # Validate and score any OutputCsvRow CSV (Total TTD, Avg TTD, WT, P95, Stops/Pax)
 python -m src.cli score outputs/output.csv
@@ -100,9 +108,9 @@ Evaluated over **5 independent seeds** (`42, 101, 202, 303, 404`, `900 s` per ru
 **Key Takeaways**:
 - **Marginal cost dominates selfish dispatch**: Accounting for external delay imposed on existing stops ($\Delta T_{\text{existing}}$) cuts total time-to-destination by up to **21.9%** over `ETD` and **40.2%** over `SCAN`, while slashing intermediate stops per passenger by **40%–57%**.
 - **Low variance & bounded tail latency**: Under peak load, `MCT-DDS` cuts TTD standard deviation by **7×–9×** and reduces worst-case wait times (`Max WT`) by **65%–68%** compared to `SCAN`.
-- **Stateless & embedded-ready**: Operating strictly on `Request + ElevatorState[]` with an $O(S)$ two-pointer subsequence match eliminates state drift and enables direct C++ portability to ESP32.
+- **Verified on ESP32-S3-Zero Hardware**: Running the C++17 `MCTDDSCore` live on an ESP32-S3-Zero over Wi-Fi TCP (`STRICT` mode, 142 requests across Office, Express Tower, and Held-Out Hospital) achieved **100% exact `OutputCsvRow` parity** with Python (`19.5–21.3 ms` avg RTT, `0` fallbacks). See [esp32/README.md](esp32/README.md) for firmware build & flashing instructions.
 
-See [docs/RESULTS.md](docs/RESULTS.md) for the complete 5-seed `mean ± std` tables, ablation analysis (`persons`-weighted vs. uniform), and trade-off discussion.
+See [docs/RESULTS.md](docs/RESULTS.md) for the complete 5-seed `mean ± std` tables, ablation analysis (`persons`-weighted vs. uniform), live ESP32 HIL metrics, and trade-off discussion.
 
 ---
 
@@ -112,8 +120,9 @@ See [docs/RESULTS.md](docs/RESULTS.md) for the complete 5-seed `mean ± std` tab
 |----------|-------|
 | [docs/SRS.md](docs/SRS.md) | Statement of Work, optimization problem formulation, kinematics, FR/NFRs, and `MCT-DDS` algorithm specification |
 | [docs/DESIGN.md](docs/DESIGN.md) | Software Design Document — **Part A: High-Level Design (HLD)** & **Part B: Low-Level Design (LLD)** |
-| [docs/TESTING.md](docs/TESTING.md) | 7-layer verification strategy (Contract, Unit, Invariants, Stress, Benchmarks & Latency, GUI API/WS, optional HIL) |
+| [docs/TESTING.md](docs/TESTING.md) | 7-layer verification strategy (Contract, Unit, Invariants, Stress, Benchmarks & Latency, GUI API/WS, ESP32 HIL) |
 | [docs/RESULTS.md](docs/RESULTS.md) | 5-seed quantitative benchmark results, ablation analysis, trade-offs, and conclusions |
+| [esp32/README.md](esp32/README.md) | ESP32-S3-Zero firmware build, flashing, Wi-Fi setup, and PC C++ parity instructions |
 | [schemas/shared_class_contract.schema.json](schemas/shared_class_contract.schema.json) | Authoritative Draft 2020-12 JSON Schema contract |
 
 ---
@@ -141,11 +150,12 @@ See [docs/RESULTS.md](docs/RESULTS.md) for the complete 5-seed `mean ± std` tab
 │   ├── io/                     # Draft 2020-12 ContractValidator, JSON/CSV I/O
 │   ├── generator/              # Seeded Poisson RequestGenerator
 │   ├── simulator/              # Kinematics, IQueuePolicy, ElevatorCar, DES SimulationEngine
-│   ├── allocators/             # IAllocator, FCFS, SCAN, ETD, MCT-DDS
+│   ├── allocators/             # IAllocator, FCFS, SCAN, ETD, MCT-DDS, ESP32TcpAllocator
 │   ├── analytics/              # MetricsCalculator, Multi-Seed BenchmarkRunner
 │   ├── gui/                    # FastAPI + WebSocket backend & bilingual HTML5 Canvas UI
 │   └── cli.py                  # Unified CLI (validate, generate, simulate, score, benchmark, gui)
-└── tests/                      # 75 automated pytest tests
+├── esp32/                      # ESP32-S3-Zero C++17 PlatformIO firmware & PC parity harness
+└── tests/                      # 82 automated pytest tests (81 offline + 1 live ESP32 HIL)
 ```
 
 ---

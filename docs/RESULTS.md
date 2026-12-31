@@ -94,9 +94,23 @@
 
 ---
 
-## 5. Conclusions & Future Extensions
+## 5. Live ESP32-S3-Zero Hardware-in-the-Loop (HIL) Verification
+
+The static-memory C++17 `MCTDDSCore` (`esp32/include/mct_dds_core.h`, 64-bit `double` kinematics, zero heap allocations in the allocator core) was flashed to a **Waveshare ESP32-S3-Zero** (ESP32-S3FH4R2, 4 MB Flash, 2.4 GHz Wi-Fi, mDNS `elevator-esp32.local:5000`) and evaluated end-to-end against the Python `SimulationEngine` in `STRICT` mode (zero local fallback allowed) across 3 distinct buildings (`120 s`, `UP_PEAK`, `24 calls/min`):
+
+| Building | Requests | PC vs. ESP32 Output Parity | Fallbacks | Avg Wi-Fi RTT | P95 RTT | Max RTT |
+|----------|----------|----------------------------|-----------|---------------|---------|---------|
+| **Horizon Office Tower** (`office_20f_4e.json`) | 40 | **100% Exact** (`output_rows` identical) | 0 | 21.25 ms | 28.63 ms | 33.37 ms |
+| **Apex Express Tower** (`express_tower_20f_4e.json`) | 48 | **100% Exact** (`output_rows` identical) | 0 | 19.46 ms | 22.90 ms | 25.34 ms |
+| **Mercy General Hospital** (`hospital_16f_4e.json`, Held-Out) | 54 | **100% Exact** (`output_rows` identical) | 0 | 20.56 ms | 24.69 ms | 27.32 ms |
+
+- **Bit-Exact Parity**: Across all 142 live hardware requests (including express/local zoning, heterogeneous speeds/capacities, and full-car deferred insertions), every single `ASSIGN`, `PICKUP`, and `DROPOFF` event matched the local Python `MCTDDSAllocator` identically.
+- **Network & Real-Time Budget**: With `WiFi.setSleep(false)` and persistent `TCP_NODELAY` sockets, average end-to-end Wi-Fi TCP RTT stays at **~20 ms** (peak `33.37 ms`), comfortably within the `500 ms` timeout budget.
+
+---
+
+## 6. Conclusions & Engineering Takeaways
 
 - **Why Analytical Marginal Cost Over ML/RL**: Because `MCT-DDS` relies on exact kinematics and zero learned hyperparameters, it generalizes immediately to arbitrary unseen JSON buildings (including express/zoned and heterogeneous fleets), remains mathematically auditable, and executes in $O(M \cdot S)$ with zero heap memory—avoiding the per-building retraining overhead and embedded deployment barriers of RL/neural approaches.
-- **Architecture Validated**: Separating the analytical DES simulator from strictly stateless `IAllocator` implementations enabled deterministic verification (75 automated tests covering JSON Schema contracts, kinematics, invariants, saturation stress, benchmarks & latency, CLI tools, and Web GUI streaming) and clean zero-drift readiness for embedded deployment.
+- **Architecture Validated**: Separating the analytical DES simulator from strictly stateless `IAllocator` implementations enabled deterministic verification (**82 automated tests**: 81 offline + 1 live ESP32-S3-Zero HIL test) and zero-drift embedded execution over Wi-Fi TCP.
 - **No Over-Engineering Needed**: Core `MCT-DDS` achieves strong, low-variance performance across all traffic profiles without noisy traffic-regime classifiers or speculative idle parking.
-- **Optional Next Step (M6 — ESP32 HIL)**: Because `MCT-DDS` uses an $O(S)$ two-pointer subsequence match with zero heap structures, it is directly portable to C++ on an ESP32 over Wi-Fi TCP (NDJSON) as designed in [DESIGN.md](DESIGN.md).
