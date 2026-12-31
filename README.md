@@ -34,6 +34,7 @@ pip install -e ".[dev]"
 ```bash
 python -m pytest
 ```
+Expected output: **`72 passed`** (contract validation, unit physics, simulation invariants, saturation stress, multi-seed benchmarks, and Web GUI API/WebSocket tests).
 
 ### 3. Launch the Interactive Web GUI
 ```bash
@@ -53,6 +54,35 @@ python -m src.cli simulate --config configs/office_20f_4e.json --requests output
 python -m src.cli benchmark --duration 900 --seeds 42,101,202,303,404
 ```
 
+### 5. Worked Example (Contract End-to-End)
+
+Input `requests.csv` (`RequestsCsvRow`):
+```csv
+request_id,time_s,src,dst
+R0001,0.000,0,12
+R0002,1.200,0,12
+R0003,2.500,10,0
+```
+
+Run:
+```bash
+python -m src.cli simulate --config configs/office_20f_4e.json --requests requests.csv --output output.csv --algorithm mct_dds
+```
+
+Exact produced `output.csv` (`OutputCsvRow`):
+```csv
+request_id,time_s,src,dst,elevator_id,event,floor
+R0001,0.000,0,12,E1,ASSIGN,0
+R0002,1.200,0,12,E2,ASSIGN,0
+R0001,2.000,0,12,E1,PICKUP,0
+R0003,2.500,10,0,E3,ASSIGN,10
+R0003,4.500,10,0,E3,PICKUP,10
+R0002,7.700,0,12,E2,PICKUP,0
+R0001,15.664,0,12,E1,DROPOFF,12
+R0003,16.720,10,0,E3,DROPOFF,0
+R0002,20.417,0,12,E2,DROPOFF,12
+```
+
 ---
 
 ## Benchmark Results & Conclusions
@@ -65,6 +95,7 @@ Evaluated over **5 independent seeds** (`42, 101, 202, 303, 404`, `900 s` per ru
 | **Office Down-Peak** | **54.58 ± 2.41 s** | -83.2% | **-38.5%** | **-17.7%** | **1.57** (-50.3%) |
 | **Office Inter-Floor** | **58.67 ± 5.55 s** | -77.3% | **-4.3%** | **-5.0%** | **1.33** (-56.8%) |
 | **Express Mixed** | **43.78 ± 2.70 s** | -73.3% | **-3.3%** | **-2.3%** | **1.05** (-40.7%) |
+| **Hospital (Held-Out)** | **66.51 ± 5.59 s** | -74.6% | **-6.0%** | **-15.0%** | **1.54** (-52.6%) |
 
 **Key Takeaways**:
 - **Marginal cost dominates selfish dispatch**: Accounting for external delay imposed on existing stops ($\Delta T_{\text{existing}}$) cuts total time-to-destination by up to **21.9%** over `ETD` and **40.2%** over `SCAN`, while slashing intermediate stops per passenger by **40%–57%**.
@@ -102,7 +133,8 @@ See [docs/RESULTS.md](docs/RESULTS.md) for the complete 5-seed `mean ± std` tab
 ├── configs/                    # Sample schema-valid SimulationConfig JSONs
 │   ├── office_20f_4e.json
 │   ├── express_tower_20f_4e.json
-│   └── residential_basement_10f_2e.json
+│   ├── residential_basement_10f_2e.json
+│   └── hospital_16f_4e.json    # Held-out heterogeneous evaluation building
 ├── src/
 │   ├── models/                 # Schema-aligned immutable domain models
 │   ├── io/                     # Draft 2020-12 ContractValidator, JSON/CSV I/O
@@ -112,5 +144,13 @@ See [docs/RESULTS.md](docs/RESULTS.md) for the complete 5-seed `mean ± std` tab
 │   ├── analytics/              # MetricsCalculator, Multi-Seed BenchmarkRunner
 │   ├── gui/                    # FastAPI + WebSocket backend & bilingual HTML5 Canvas UI
 │   └── cli.py                  # Unified CLI (generate, simulate, benchmark, gui)
-└── tests/                      # 71 automated pytest tests
+└── tests/                      # 72 automated pytest tests
 ```
+
+---
+
+## Disclaimer & License
+
+> **Disclaimer**: This repository is a simulation and algorithmic engineering prototype. It is not a certified elevator safety controller (e.g., EN 81 / ASME A17.1) and must not be deployed on physical passenger-carrying hardware without formal safety certification.
+
+Released under the [MIT License](LICENSE).
