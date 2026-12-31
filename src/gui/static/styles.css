@@ -150,6 +150,18 @@ body {
   border-color: var(--accent);
 }
 
+.btn-collapse {
+  padding: 4px 10px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+body.settings-collapsed .topbar,
+body.settings-collapsed .custom-bar,
+body.settings-collapsed .legend-bar {
+  display: none;
+}
+
 .ltr-inline {
   direction: ltr;
   unicode-bidi: isolate;

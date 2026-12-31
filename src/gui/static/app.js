@@ -99,6 +99,8 @@ const I18N = {
     ttFloorQueue: (fl) => `Floor ${fl} Waiting Queue`,
     errorPrefix: "Simulation error: ",
     langToggleLabel: "עברית",
+    hideSettings: "▲ Settings",
+    showSettings: "▼ Settings",
     profiles: {
       up_peak: "Up-Peak (Morning)",
       down_peak: "Down-Peak (Evening)",
@@ -174,6 +176,8 @@ const I18N = {
     ttFloorQueue: (fl) => `ממתינים בקומה ${fl}`,
     errorPrefix: "שגיאת סימולציה: ",
     langToggleLabel: "EN",
+    hideSettings: "▲ הגדרות",
+    showSettings: "▼ הגדרות",
     profiles: {
       up_peak: "שיא בוקר (Up-Peak)",
       down_peak: "שיא ערב (Down-Peak)",
@@ -235,6 +239,7 @@ const timelineSlider = document.getElementById("timelineSlider");
 const clockLabel = document.getElementById("clockLabel");
 const speedSelect = document.getElementById("speedSelect");
 const connBadge = document.getElementById("connBadge");
+const toggleSettingsBtn = document.getElementById("toggleSettingsBtn");
 const raceBar = document.getElementById("raceBar");
 const panelsGrid = document.getElementById("panelsGrid");
 const carTooltip = document.getElementById("carTooltip");
@@ -327,6 +332,11 @@ function populateDropdownLabels() {
   algoCSelect.dataset.initialized = "1";
 }
 
+function updateSettingsToggleLabel() {
+  const collapsed = document.body.classList.contains("settings-collapsed");
+  toggleSettingsBtn.textContent = collapsed ? t("showSettings") : t("hideSettings");
+}
+
 function applyLanguage() {
   document.documentElement.lang = currentLang;
   document.documentElement.dir = currentLang === "he" ? "rtl" : "ltr";
@@ -341,6 +351,7 @@ function applyLanguage() {
   langToggleBtn.textContent = t("langToggleLabel");
   playPauseBtn.textContent = isPlaying ? t("pause") : t("play");
   updateConnBadge();
+  updateSettingsToggleLabel();
   populateDropdownLabels();
 
   panelNodes.forEach((node, idx) => {
@@ -969,6 +980,11 @@ exportJsonBtn.addEventListener("click", async () => {
   a.download = `custom_${data.building.floors.min}to${data.building.floors.max}_${data.building.elevators.length}e.json`;
   a.click();
   URL.revokeObjectURL(url);
+});
+
+toggleSettingsBtn.addEventListener("click", () => {
+  document.body.classList.toggle("settings-collapsed");
+  updateSettingsToggleLabel();
 });
 
 langToggleBtn.addEventListener("click", () => {
