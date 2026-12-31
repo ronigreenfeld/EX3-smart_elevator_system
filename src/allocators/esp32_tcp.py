@@ -41,6 +41,7 @@ class ESP32TcpAllocator(IAllocator):
         fallback_mode: Literal["FALLBACK_LOCAL", "STRICT"] = "FALLBACK_LOCAL",
         fallback_allocator: IAllocator | None = None,
         nominal_weight_kg: float = 75.0,
+        reconnect_cooldown_s: float = 10.0,
     ) -> None:
         if fallback_mode not in ("FALLBACK_LOCAL", "STRICT"):
             raise ValueError(f"Invalid fallback_mode: '{fallback_mode}'")
@@ -49,6 +50,7 @@ class ESP32TcpAllocator(IAllocator):
         self.timeout_ms = int(timeout_ms)
         self.fallback_mode = fallback_mode
         self.nominal_weight_kg = float(nominal_weight_kg)
+        self.reconnect_cooldown_s = max(0.0, float(reconnect_cooldown_s))
         self.fallback_allocator: IAllocator = (
             fallback_allocator
             if fallback_allocator is not None
@@ -61,6 +63,7 @@ class ESP32TcpAllocator(IAllocator):
         self._config: SimulationConfig | None = None
         self._sock: socket.socket | None = None
         self._rx_buf = bytearray()
+        self._cooldown_until: float = 0.0
 
     def queue_policy(self) -> IQueuePolicy:
         return self._policy
@@ -127,6 +130,7 @@ class ESP32TcpAllocator(IAllocator):
         self._config = config
         self.fallback_count = 0
         self.call_latencies_ms.clear()
+        self._cooldown_until = 0.0
         self.fallback_allocator.initialize(config)
 
         try:
@@ -138,11 +142,17 @@ class ESP32TcpAllocator(IAllocator):
                 raise ESP32CommunicationError(
                     f"ESP32 INIT failed ({self.host}:{self.port}): {exc}"
                 ) from exc
-            logger.warning("ESP32 INIT failed (%s); will fall back locally: %s", self.host, exc)
+            self._cooldown_until = time.monotonic() + self.reconnect_cooldown_s
+            logger.warning("ESP32 INIT failed (%s); cooling down %.1fs: %s", self.host, self.reconnect_cooldown_s, exc)
 
     def allocate(
         self, request: Request, elevator_states: list[ElevatorState]
     ) -> Response:
+        # Circuit breaker: avoid blocking every call when ESP32 is offline in FALLBACK_LOCAL
+        if self.fallback_mode == "FALLBACK_LOCAL" and time.monotonic() < self._cooldown_until:
+            self.fallback_count += 1
+            return self.fallback_allocator.allocate(request, elevator_states)
+
         payload = {
             "type": "ALLOCATE",
             "request": request.to_dict(),
@@ -180,11 +190,13 @@ class ESP32TcpAllocator(IAllocator):
                 f"ESP32 ALLOCATE failed for {request.request_id}: {last_exc}"
             ) from last_exc
 
+        self._cooldown_until = time.monotonic() + self.reconnect_cooldown_s
         self.fallback_count += 1
         logger.warning(
-            "ESP32 ALLOCATE failed for %s (%s); using local fallback (count=%d)",
+            "ESP32 ALLOCATE failed for %s (%s); cooling down %.1fs (fallback_count=%d)",
             request.request_id,
             last_exc,
+            self.reconnect_cooldown_s,
             self.fallback_count,
         )
         return self.fallback_allocator.allocate(request, elevator_states)

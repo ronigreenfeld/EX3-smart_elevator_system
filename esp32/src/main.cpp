@@ -13,6 +13,7 @@ namespace {
 constexpr size_t RX_BUF_SIZE = 8192;
 char g_rx_buf[RX_BUF_SIZE];
 size_t g_rx_len = 0;
+bool g_rx_overflow = false;
 
 WiFiServer g_server(TCP_SERVER_PORT);
 WiFiClient g_client;
@@ -184,14 +185,19 @@ void setup() {
 }
 
 void loop() {
-    if (!g_client || !g_client.connected()) {
-        WiFiClient incoming = g_server.available();
-        if (incoming) {
-            if (g_client) g_client.stop();
-            g_client = incoming;
-            g_client.setNoDelay(true);  // Disable Nagle algorithm for sub-5ms RTT
-            g_rx_len = 0;
+    // Always accept a new incoming client (prevents dead half-open TCP socket from locking server)
+    WiFiClient incoming = g_server.available();
+    if (incoming) {
+        if (g_client) {
+            g_client.stop();
         }
+        g_client = incoming;
+        g_client.setNoDelay(true);  // Disable Nagle algorithm for sub-5ms RTT
+        g_rx_len = 0;
+        g_rx_overflow = false;
+    }
+
+    if (!g_client || !g_client.connected()) {
         return;
     }
 
@@ -201,17 +207,21 @@ void loop() {
         if (ch == '\r') continue;
 
         if (ch == '\n') {
-            g_rx_buf[g_rx_len] = '\0';
-            if (g_rx_len > 0) {
+            if (g_rx_overflow) {
+                g_client.print("{\"error\":\"RxBufferOverflow\"}\n");
+            } else if (g_rx_len > 0) {
+                g_rx_buf[g_rx_len] = '\0';
                 process_line(g_rx_buf, g_client);
             }
             g_rx_len = 0;
+            g_rx_overflow = false;
+        } else if (g_rx_overflow) {
+            // Silently discard remainder of oversized line until '\n' to preserve NDJSON framing
+            continue;
         } else if (g_rx_len + 1 < RX_BUF_SIZE) {
             g_rx_buf[g_rx_len++] = static_cast<char>(ch);
         } else {
-            // Buffer overflow guard: flush line and notify client
-            g_rx_len = 0;
-            g_client.print("{\"error\":\"RxBufferOverflow\"}\n");
+            g_rx_overflow = true;
         }
     }
 }

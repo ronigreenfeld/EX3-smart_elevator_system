@@ -221,6 +221,32 @@ def test_esp32_tcp_reconnects_after_mid_run_disconnect() -> None:
         srv.stop()
 
 
+def test_esp32_tcp_circuit_breaker_avoids_repeated_timeouts_when_offline() -> None:
+    """When ESP32 is offline in FALLBACK_LOCAL, circuit breaker prevents stalling every call."""
+    config = ConfigLoader.load(CONFIGS_DIR / "office_20f_4e.json")
+    reqs = [Request(f"R{i:04d}", float(i), 0, (i % 15) + 1) for i in range(1, 21)]
+
+    srv = _MockESP32Server(delay_s=0.30)
+    srv.start()
+    try:
+        esp_alloc = ESP32TcpAllocator(
+            host="127.0.0.1",
+            port=srv.port,
+            timeout_ms=80,
+            fallback_mode="FALLBACK_LOCAL",
+            reconnect_cooldown_s=10.0,
+        )
+        t0 = time.perf_counter()
+        res = SimulationEngine(config, esp_alloc).run(reqs)
+        elapsed_s = time.perf_counter() - t0
+        assert res.metrics.completed_requests == 20
+        assert res.fallback_count == 20
+        # Without circuit breaker: 20 * 80ms = 1.6s+; with circuit breaker: ~0.1s
+        assert elapsed_s < 0.6
+    finally:
+        srv.stop()
+
+
 @pytest.mark.skipif(
     not os.getenv("ESP32_HOST"),
     reason="Set ESP32_HOST (e.g. elevator-esp32.local or board IP) to run live ESP32-S3 HIL test",
