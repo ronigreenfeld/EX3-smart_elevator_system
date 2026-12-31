@@ -56,6 +56,12 @@ class FrameSnapshot:
     waiting_by_floor: dict[int, list[str]]  # floor -> list of assigned elevator_ids
     completed_count: int
     total_requests: int
+    waiting_details_by_floor: dict[int, list[tuple[str, int]]] = None  # floor -> [(eid, dst), ...]
+    live_avg_ttd_s: float = 0.0
+    live_avg_wait_s: float = 0.0
+    live_p95_wait_s: float = 0.0
+    live_stops_per_pax: float = 0.0
+    live_total_stops: int = 0
 
 
 @dataclass(frozen=True)
@@ -118,6 +124,16 @@ class SimulationEngine:
         last_event_time = 0.0
         next_sample_time = 0.0 if (sample_dt_s and on_frame) else None
 
+        # Incremental live-metrics trackers (populated only when on_frame is active)
+        track_live = on_frame is not None
+        assign_times: dict[str, float] = {}
+        pickup_times: dict[str, float] = {}
+        car_stop_times: dict[str, list[float]] = {eid: [] for eid in cars}
+        car_stop_keys: set[tuple[str, int, float]] = set()
+        live_ttds: list[float] = []
+        live_waits: list[float] = []
+        live_inter_stops: list[int] = []
+
         def schedule_car_departure_or_open(car: ElevatorCar, now_s: float) -> None:
             if not car.queue:
                 car.status = CarStatus.IDLE
@@ -151,6 +167,7 @@ class SimulationEngine:
                 return
             car_frames = []
             waiting_by_floor: dict[int, list[str]] = {}
+            waiting_details: dict[int, list[tuple[str, int]]] = {}
             for c in car_list:
                 pos, vel = c.position_and_velocity(t)
                 car_frames.append(
@@ -168,13 +185,32 @@ class SimulationEngine:
                 )
                 for p in c.waiting_assigned:
                     waiting_by_floor.setdefault(p.request.src, []).append(c.spec.id)
+                    waiting_details.setdefault(p.request.src, []).append(
+                        (c.spec.id, p.request.dst)
+                    )
+
+            n_done = len(live_ttds)
+            if n_done > 0:
+                avg_ttd = sum(live_ttds) / n_done
+                avg_wt = sum(live_waits) / n_done
+                p95_wt = MetricsCalculator._percentile(sorted(live_waits), 0.95)
+                avg_sp = sum(live_inter_stops) / n_done
+            else:
+                avg_ttd = avg_wt = p95_wt = avg_sp = 0.0
+
             on_frame(
                 FrameSnapshot(
                     time_s=t,
                     cars=tuple(car_frames),
                     waiting_by_floor=waiting_by_floor,
+                    waiting_details_by_floor=waiting_details,
                     completed_count=completed_count,
                     total_requests=total_requests,
+                    live_avg_ttd_s=avg_ttd,
+                    live_avg_wait_s=avg_wt,
+                    live_p95_wait_s=p95_wt,
+                    live_stops_per_pax=avg_sp,
+                    live_total_stops=sum(c.total_stops for c in car_list),
                 )
             )
 
@@ -225,6 +261,8 @@ class SimulationEngine:
                             floor=req.src,
                         )
                     )
+                    if track_live:
+                        assign_times[req.request_id] = event_t
                     if car.status == CarStatus.IDLE:
                         schedule_car_departure_or_open(car, event_t)
                     elif retargeted and car.status == CarStatus.MOVING:
@@ -257,6 +295,22 @@ class SimulationEngine:
                     car.status = CarStatus.BOARDING
                     events, dwell_s = car.perform_boarding(event_t, sim_rng)
                     output_rows.extend(events)
+                    if track_live and events:
+                        stop_key = (eid, car.current_floor, round(event_t, 3))
+                        if stop_key not in car_stop_keys:
+                            car_stop_keys.add(stop_key)
+                            car_stop_times[eid].append(event_t)
+                        for ev in events:
+                            if ev.event == OutputEvent.PICKUP:
+                                pickup_times[ev.request_id] = ev.time_s
+                            elif ev.event == OutputEvent.DROPOFF:
+                                t_a = assign_times[ev.request_id]
+                                t_p = pickup_times[ev.request_id]
+                                live_ttds.append(ev.time_s - t_a)
+                                live_waits.append(t_p - t_a)
+                                stops = car_stop_times[eid]
+                                inter = sum(1 for st in stops if t_p + 1e-6 < st < ev.time_s - 1e-6)
+                                live_inter_stops.append(inter)
                     completed_count += sum(1 for e in events if e.event == OutputEvent.DROPOFF)
                     car.event_token += 1
                     push(

@@ -49,7 +49,7 @@ def test_gui_websocket_streams_pure_frame_snapshots() -> None:
                 "profile": "mixed",
                 "duration_s": 120.0,
                 "rate_per_min": 18.0,
-                "algorithms": ["mct_dds", "scan"],
+                "algorithms": ["scan", "etd", "mct_dds"],
                 "sample_dt_s": 0.5,
                 "autoplay": False,
             }
@@ -58,8 +58,8 @@ def test_gui_websocket_streams_pure_frame_snapshots() -> None:
         assert init_msg["type"] == "init"
         assert init_msg["building"]["name"] == "Apex Express Tower"
         assert init_msg["total_frames"] > 1
-        # Final run summaries sent ONCE in init (not duplicated in every frame)
-        assert len(init_msg["summaries"]) == 2
+        # Final run summaries sent ONCE in init for all 3 algorithms
+        assert len(init_msg["summaries"]) == 3
         assert "metrics" in init_msg["summaries"][0]
 
         frame0 = ws.receive_json()
@@ -67,10 +67,11 @@ def test_gui_websocket_streams_pure_frame_snapshots() -> None:
         assert frame0["frame_index"] == 0
         assert "sim_time_s" in frame0
         assert "final_metrics" not in frame0["panels"][0]
-        assert len(frame0["panels"]) == 2
-        assert frame0["panels"][0]["algorithm"] == "mct_dds"
-        assert frame0["panels"][1]["algorithm"] == "scan"
+        assert len(frame0["panels"]) == 3
+        assert [p["algorithm"] for p in frame0["panels"]] == ["scan", "etd", "mct_dds"]
         assert len(frame0["panels"][0]["frame"]["cars"]) == 4
+        assert "waiting_details_by_floor" in frame0["panels"][0]["frame"]
+        assert "live_metrics" in frame0["panels"][0]["frame"]
 
         # Step forward
         ws.send_json({"cmd": "step"})
@@ -106,3 +107,43 @@ def test_gui_websocket_rejects_out_of_bounds_start_command() -> None:
         )
         err = ws.receive_json()
         assert err["type"] == "error"
+
+
+def test_gui_custom_building_builder_and_export() -> None:
+    from src.io import ContractValidator
+
+    client = TestClient(create_app())
+    spec = {
+        "min_floor": -1,
+        "max_floor": 12,
+        "num_elevators": 3,
+        "max_persons": 8,
+        "max_speed": 2.5,
+        "seed": 77,
+    }
+    res = client.post("/api/custom-config", json=spec)
+    assert res.status_code == 200
+    cfg_json = res.json()
+    ContractValidator().validate_simulation_config(cfg_json)
+    assert len(cfg_json["building"]["elevators"]) == 3
+
+    with client.websocket_connect("/ws/simulate") as ws:
+        ws.send_json(
+            {
+                "cmd": "start",
+                "config_name": "__custom__",
+                "custom_building": spec,
+                "profile": "up_peak",
+                "duration_s": 90.0,
+                "rate_per_min": 18.0,
+                "algorithms": ["scan", "mct_dds"],
+                "sample_dt_s": 0.5,
+                "autoplay": False,
+            }
+        )
+        init_msg = ws.receive_json()
+        assert init_msg["type"] == "init"
+        assert len(init_msg["building"]["elevators"]) == 3
+        frame0 = ws.receive_json()
+        assert frame0["type"] == "frame"
+        assert len(frame0["panels"][0]["frame"]["cars"]) == 3

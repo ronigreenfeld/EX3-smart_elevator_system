@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" dir="ltr">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -10,60 +10,132 @@
   <header class="topbar">
     <div class="brand">
       <span class="brand-dot"></span>
-      <h1>Smart Elevator DDS</h1>
+      <h1 data-i18n="brandTitle">Smart Elevator DDS</h1>
     </div>
 
     <div class="controls-row">
       <label class="field">
-        <span>Building</span>
+        <span data-i18n="building">Building</span>
         <select id="cfgSelect"></select>
       </label>
       <label class="field">
-        <span>Profile</span>
+        <span data-i18n="profile">Profile</span>
         <select id="profileSelect"></select>
       </label>
       <label class="field field-sm">
-        <span>Duration (s)</span>
+        <span data-i18n="duration">Duration (s)</span>
         <input id="durationInput" type="number" min="60" max="1800" step="60" value="300" />
       </label>
+      <label class="field field-sm">
+        <span data-i18n="rate">Calls / min</span>
+        <input id="rateInput" type="number" min="1" max="120" step="2" value="24" />
+      </label>
       <label class="field">
-        <span>Algorithm A</span>
+        <span data-i18n="algoA">Algorithm A</span>
         <select id="algoASelect"></select>
       </label>
       <label class="field">
-        <span>Compare B</span>
+        <span data-i18n="algoB">Compare B</span>
         <select id="algoBSelect"></select>
       </label>
-      <button id="runBtn" class="btn btn-primary">Run</button>
+      <label class="field">
+        <span data-i18n="algoC">Compare C</span>
+        <select id="algoCSelect"></select>
+      </label>
+      <button id="runBtn" class="btn btn-primary" data-i18n="run">Run</button>
+      <button id="langToggleBtn" class="btn btn-lang" type="button" title="Switch language / החלף שפה">
+        עברית
+      </button>
     </div>
   </header>
 
+  <section id="customBuildingBar" class="custom-bar" hidden>
+    <span class="custom-title" data-i18n="customTitle">Custom Building:</span>
+    <label class="field field-xs">
+      <span data-i18n="minFloor">Min Floor</span>
+      <input id="customMinFloor" type="number" min="-5" max="0" step="1" value="0" />
+    </label>
+    <label class="field field-xs">
+      <span data-i18n="maxFloor">Max Floor</span>
+      <input id="customMaxFloor" type="number" min="2" max="50" step="1" value="15" />
+    </label>
+    <label class="field field-xs">
+      <span data-i18n="numCars">Elevators</span>
+      <input id="customNumCars" type="number" min="1" max="8" step="1" value="4" />
+    </label>
+    <label class="field field-xs">
+      <span data-i18n="carCap">Capacity</span>
+      <input id="customCapacity" type="number" min="2" max="24" step="1" value="10" />
+    </label>
+    <label class="field field-xs">
+      <span data-i18n="carSpeed">Speed (fl/s)</span>
+      <input id="customSpeed" type="number" min="0.5" max="5.0" step="0.5" value="2.0" />
+    </label>
+    <button id="exportJsonBtn" class="btn" type="button" data-i18n="exportJson">Export JSON</button>
+  </section>
+
   <section class="playback-bar">
     <div class="playback-buttons">
-      <button id="playPauseBtn" class="btn" disabled>Play</button>
-      <button id="stepBtn" class="btn" disabled>Step</button>
-      <button id="resetBtn" class="btn" disabled>Reset</button>
+      <button id="playPauseBtn" class="btn" disabled data-i18n="play" title="Space">Play</button>
+      <button id="stepBackBtn" class="btn" disabled data-i18n="stepBack" title="←">◀ Step</button>
+      <button id="stepBtn" class="btn" disabled data-i18n="step" title="→">Step ▶</button>
+      <button id="resetBtn" class="btn" disabled data-i18n="reset" title="R">Reset</button>
     </div>
 
     <div class="timeline-wrap">
       <input id="timelineSlider" type="range" min="0" max="0" value="0" disabled />
-      <span id="clockLabel" class="mono">t = 0.0s</span>
+      <span id="clockLabel" class="mono ltr-inline">t = 0.0s</span>
     </div>
 
     <div class="speed-wrap">
-      <span class="muted">Speed</span>
-      <select id="speedSelect">
+      <span class="muted" data-i18n="speed">Speed</span>
+      <select id="speedSelect" class="ltr-inline">
         <option value="1">1x</option>
         <option value="2">2x</option>
         <option value="5" selected>5x</option>
         <option value="10">10x</option>
         <option value="20">20x</option>
       </select>
-      <span id="connBadge" class="badge">Connecting...</span>
+      <span id="connBadge" class="badge" data-i18n="connecting">Connecting...</span>
+      <button id="toggleSettingsBtn" class="btn btn-collapse" type="button" title="Toggle settings bar">
+        ▲
+      </button>
     </div>
   </section>
 
+  <div class="legend-bar">
+    <div class="presets-group">
+      <span class="presets-label" data-i18n="presetsLabel">Presets:</span>
+      <button class="btn-preset" data-preset="office_up" data-i18n="presetOffice">Office Morning Rush (SCAN · ETD · MCT-DDS)</button>
+      <button class="btn-preset" data-preset="express_mixed" data-i18n="presetExpress">Express Tower Mixed (FCFS · SCAN · MCT-DDS)</button>
+      <button class="btn-preset" data-preset="basement_burst" data-i18n="presetBasement">Basements Surge (FCFS · ETD · MCT-DDS)</button>
+    </div>
+
+    <div class="legend-items">
+      <span class="legend-item">
+        <span class="legend-dot"></span>
+        <span data-i18n="legendWaiting">Waiting (color = car)</span>
+      </span>
+      <span class="legend-item">
+        <span class="legend-car-solid"></span>
+        <span data-i18n="legendSolid">Moving / Idle</span>
+      </span>
+      <span class="legend-item">
+        <span class="legend-car-open"></span>
+        <span data-i18n="legendOpen">Doors open</span>
+      </span>
+      <span class="legend-item">
+        <span class="legend-tick"></span>
+        <span data-i18n="legendTick">Served floor</span>
+      </span>
+      <span class="kbd-hint mono ltr-inline">Space · ←/→ · R</span>
+    </div>
+  </div>
+
+  <section id="raceBar" class="race-bar" hidden></section>
+
   <main id="panelsGrid" class="panels-grid"></main>
+  <div id="carTooltip" class="car-tooltip" hidden></div>
 
   <script src="/static/app.js"></script>
 </body>
