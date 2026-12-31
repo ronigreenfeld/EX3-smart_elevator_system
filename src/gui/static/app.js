@@ -19,6 +19,7 @@ const I18N = {
     building: "Building",
     profile: "Profile",
     duration: "Duration (s)",
+    rate: "Calls / min",
     algoA: "Algorithm A",
     algoB: "Compare B",
     noneSingle: "None (Single View)",
@@ -37,8 +38,14 @@ const I18N = {
     kpiP95: "P95 WT",
     kpiSp: "Stops/Pax",
     kpiStops: "Total Stops",
-    completedFmt: (done, total) => `${done} / ${total} completed`,
-    doneFmt: (t, done, total) => `Done @ ${t.toFixed(1)}s (${done}/${total})`,
+    statWait: (n) => `Wait ${n}`,
+    statRide: (n) => `Ride ${n}`,
+    statDone: (done, total) => `Done ${done}/${total}`,
+    doneAtFmt: (t) => `Finished @ ${t.toFixed(1)}s`,
+    legendWaiting: "Waiting passenger (color = assigned car)",
+    legendSolid: "Moving / Idle (▲▼ direction)",
+    legendOpen: "Doors open / Boarding",
+    legendTick: "Served floor",
     errorPrefix: "Simulation error: ",
     langToggleLabel: "עברית",
     profiles: {
@@ -61,6 +68,7 @@ const I18N = {
     building: "בניין",
     profile: "פרופיל תנועה",
     duration: "משך (שניות)",
+    rate: "קריאות / דקה",
     algoA: "אלגוריתם א'",
     algoB: "השוואה (ב')",
     noneSingle: "ללא (תצוגה בודדת)",
@@ -79,8 +87,14 @@ const I18N = {
     kpiP95: "המתנה P95",
     kpiSp: "עצירות לנוסע",
     kpiStops: "סך עצירות",
-    completedFmt: (done, total) => `${done} / ${total} הושלמו`,
-    doneFmt: (t, done, total) => `הסתיים ב-${t.toFixed(1)}s (${done}/${total})`,
+    statWait: (n) => `ממתינים ${n}`,
+    statRide: (n) => `בנסיעה ${n}`,
+    statDone: (done, total) => `הושלמו ${done}/${total}`,
+    doneAtFmt: (t) => `הסתיים ב-${t.toFixed(1)}s`,
+    legendWaiting: "נוסע ממתין (צבע = מעלית מוקצית)",
+    legendSolid: "בתנועה / פנוי (חץ ▲▼ לכיוון)",
+    legendOpen: "דלתות פתוחות / עלייה",
+    legendTick: "קומה משורתת",
     errorPrefix: "שגיאת סימולציה: ",
     langToggleLabel: "EN",
     profiles: {
@@ -114,6 +128,7 @@ let panelNodes = [];
 const cfgSelect = document.getElementById("cfgSelect");
 const profileSelect = document.getElementById("profileSelect");
 const durationInput = document.getElementById("durationInput");
+const rateInput = document.getElementById("rateInput");
 const algoASelect = document.getElementById("algoASelect");
 const algoBSelect = document.getElementById("algoBSelect");
 const runBtn = document.getElementById("runBtn");
@@ -256,7 +271,9 @@ function connectWS() {
         node.kpis.p95.textContent = `${m.p95_wait_s.toFixed(1)}s`;
         node.kpis.sp.textContent = m.stops_per_passenger.toFixed(2);
         node.kpis.stops.textContent = String(summary.total_stops);
+        Object.values(node.kpis).forEach((el) => el.classList.remove("winner"));
       });
+      highlightKpiWinners(runSummaries);
       timelineSlider.max = Math.max(0, msg.total_frames - 1);
       timelineSlider.value = 0;
       timelineSlider.disabled = false;
@@ -270,6 +287,22 @@ function connectWS() {
       alert(`${t("errorPrefix")}${msg.message}`);
     }
   };
+}
+
+function highlightKpiWinners(summaries) {
+  if (summaries.length !== 2 || panelNodes.length !== 2) return;
+  const pairs = [
+    ["ttd", summaries[0].metrics.avg_ttd_s, summaries[1].metrics.avg_ttd_s],
+    ["wt", summaries[0].metrics.avg_wait_s, summaries[1].metrics.avg_wait_s],
+    ["p95", summaries[0].metrics.p95_wait_s, summaries[1].metrics.p95_wait_s],
+    ["sp", summaries[0].metrics.stops_per_passenger, summaries[1].metrics.stops_per_passenger],
+    ["stops", summaries[0].total_stops, summaries[1].total_stops],
+  ];
+  for (const [key, v0, v1] of pairs) {
+    if (Math.abs(v0 - v1) < 0.005) continue;
+    const winIdx = v0 < v1 ? 0 : 1;
+    panelNodes[winIdx].kpis[key].classList.add("winner");
+  }
 }
 
 function ensurePanels(panels) {
@@ -287,7 +320,11 @@ function ensurePanels(panels) {
     card.innerHTML = `
       <div class="panel-header">
         <span class="panel-title">${algoLabel(p.algorithm, p.label)}</span>
-        <span class="panel-status mono">0 / 0</span>
+        <div class="panel-live-stats">
+          <span class="stat-pill wait" data-s="wait">-</span>
+          <span class="stat-pill ride" data-s="ride">-</span>
+          <span class="stat-pill done" data-s="done">-</span>
+        </div>
       </div>
       <div class="canvas-wrap">
         <canvas></canvas>
@@ -305,7 +342,11 @@ function ensurePanels(panels) {
     return {
       card,
       titleEl: card.querySelector(".panel-title"),
-      statusEl: card.querySelector(".panel-status"),
+      stats: {
+        wait: card.querySelector('[data-s="wait"]'),
+        ride: card.querySelector('[data-s="ride"]'),
+        done: card.querySelector('[data-s="done"]'),
+      },
       kpiHeaderEl: card.querySelector(".kpi-header"),
       canvas: card.querySelector("canvas"),
       kpiLabels: {
@@ -340,9 +381,17 @@ function renderFrameMessage(msg) {
   msg.panels.forEach((panel, idx) => {
     const node = panelNodes[idx];
     const f = panel.frame;
-    node.statusEl.textContent = panel.done
-      ? t("doneFmt")(Number(panel.elapsed_sim_s), f.completed_count, f.total_requests)
-      : t("completedFmt")(f.completed_count, f.total_requests);
+    const waitingNow = Object.values(f.waiting_by_floor || {}).reduce(
+      (acc, arr) => acc + arr.length,
+      0
+    );
+    const ridingNow = (f.cars || []).reduce((acc, c) => acc + c.persons, 0);
+
+    node.stats.wait.textContent = t("statWait")(waitingNow);
+    node.stats.ride.textContent = t("statRide")(ridingNow);
+    node.stats.done.textContent = panel.done
+      ? t("doneAtFmt")(Number(panel.elapsed_sim_s))
+      : t("statDone")(f.completed_count, f.total_requests);
 
     drawBuildingCanvas(node.canvas, buildingMeta, f);
   });
@@ -477,11 +526,12 @@ function drawBuildingCanvas(canvas, meta, frame) {
     ctx.fillStyle = fillRatio >= 0.9 ? "#f59e0b" : "#ffffff";
     ctx.fillRect(x0 + 2, y0 + carH - 4, (carW - 4) * fillRatio, 2.5);
 
-    // Passenger count label inside car
+    // Passenger count label inside car + direction arrow (▲ / ▼) when moving
+    const dirArrow = car.velocity > 0.05 ? "▲" : car.velocity < -0.05 ? "▼" : "";
     ctx.fillStyle = doorsOpen ? color : "#0b1120";
     ctx.font = "bold 10px ui-monospace, monospace";
     ctx.textAlign = "center";
-    ctx.fillText(`${car.persons}/${car.max_persons}`, cx, cy - 1);
+    ctx.fillText(dirArrow ? `${dirArrow}${car.persons}/${car.max_persons}` : `${car.persons}/${car.max_persons}`, cx, cy - 1);
   });
 }
 
@@ -501,7 +551,7 @@ runBtn.addEventListener("click", () => {
     config_name: cfgSelect.value,
     profile: profileSelect.value,
     duration_s: Number(durationInput.value) || 300,
-    rate_per_min: 24,
+    rate_per_min: Number(rateInput.value) || 24,
     algorithms: algos,
     sample_dt_s: 0.25,
     autoplay: true,
