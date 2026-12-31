@@ -255,19 +255,18 @@ class ElevatorCar:
                 self.queue.append(pax.request.dst)
 
         # 5. Full-car loop prevention: if passengers were blocked here, defer current_floor
-        #    AFTER the next dropoff stop so the car departs, unloads, and returns.
+        #    ONCE after the next dropoff stop using queue_policy (prevents FIFO explosion & preserves LOOK).
         if blocked_here:
-            # Remove any stale occurrence of current_floor at head
             while self.queue and self.queue[0] == self.current_floor:
                 self.queue.pop(0)
-            for pax in blocked_here:
-                self.queue = self.queue_policy.insert(
-                    start_floor=self.current_floor,
-                    queue=self.queue,
-                    src=pax.request.src,
-                    dst=pax.request.dst,
-                    force_after_first=bool(self.queue),
-                )
+            if self.queue:
+                if self.current_floor not in self.queue[1:]:
+                    head = self.queue[0]
+                    self.queue = [head] + self.queue_policy.insert_stop(
+                        head, self.queue[1:], self.current_floor
+                    )
+            else:
+                self.queue = [self.current_floor]
 
         # Sample stochastic boarding/alighting duration
         dwell_s = sum(self.spec.boarding_time_s.sample(rng) for _ in range(transfer_count))

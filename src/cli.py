@@ -65,30 +65,16 @@ def _cmd_benchmark(args: argparse.Namespace) -> None:
     office = ConfigLoader.load(configs_dir / "office_20f_4e.json")
     express = ConfigLoader.load(configs_dir / "express_tower_20f_4e.json")
 
-    scenarios = [
-        BenchmarkScenario(
-            "Office Up-Peak",
-            office,
-            RequestGenerator(office).generate(args.duration, TrafficProfile.UP_PEAK, 24.0),
-        ),
-        BenchmarkScenario(
-            "Office Down-Peak",
-            office,
-            RequestGenerator(office).generate(args.duration, TrafficProfile.DOWN_PEAK, 24.0),
-        ),
-        BenchmarkScenario(
-            "Office Inter-Floor",
-            office,
-            RequestGenerator(office).generate(args.duration, TrafficProfile.INTER_FLOOR, 20.0),
-        ),
-        BenchmarkScenario(
-            "Express Mixed",
-            express,
-            RequestGenerator(express).generate(args.duration, TrafficProfile.MIXED, 24.0),
-        ),
+    seeds = [int(s.strip()) for s in args.seeds.split(",") if s.strip()]
+    specs = [
+        ("Office Up-Peak", office, TrafficProfile.UP_PEAK, args.duration, 24.0),
+        ("Office Down-Peak", office, TrafficProfile.DOWN_PEAK, args.duration, 24.0),
+        ("Office Inter-Floor", office, TrafficProfile.INTER_FLOOR, args.duration, 20.0),
+        ("Express Mixed", express, TrafficProfile.MIXED, args.duration, 24.0),
     ]
-    rows = BenchmarkRunner.run_suite(scenarios)
-    print(BenchmarkRunner.format_markdown_table(rows))
+    rows = BenchmarkRunner.run_multi_seed_suite(specs, seeds=seeds)
+    print(f"Multi-Seed Benchmark ({len(seeds)} seeds: {seeds}, duration={args.duration:.0f}s)\n")
+    print(BenchmarkRunner.format_multi_seed_markdown_table(rows))
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -113,6 +99,7 @@ def main(argv: list[str] | None = None) -> None:
     p_bench = sub.add_parser("benchmark", help="Run allocator benchmark & ablation suite")
     p_bench.add_argument("--configs-dir", default="configs")
     p_bench.add_argument("--duration", type=float, default=900.0)
+    p_bench.add_argument("--seeds", default="42,101,202,303,404")
     p_bench.set_defaults(func=_cmd_benchmark)
 
     args = parser.parse_args(argv)

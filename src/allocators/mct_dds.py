@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
-
-from src.allocators.base import estimate_etas, find_src_dst_indices
+from src.allocators.base import (
+    estimate_etas,
+    find_src_dst_indices,
+    match_old_to_new_indices,
+)
 from src.allocators.baselines import _BaseLocalAllocator
 from src.models.contract import ElevatorSpec, ElevatorState, Request, Response
 from src.simulator.queue_policy import IQueuePolicy, LOOKQueuePolicy
@@ -16,10 +18,9 @@ class MCTDDSAllocator(_BaseLocalAllocator):
     Minimizes:
         Score(e, r) = T_new(e) + Delta_T_existing(e)
 
-    where Delta_T_existing(e) sums the marginal ETA delay imposed on every
-    existing stop in elevator e's queue, weighted by:
-        w_stop(e) = max(1.0, persons_e / |Q_before|)   (when |Q_before| > 0)
-    and Delta_T_existing(e) = 0.0 when |Q_before| == 0.
+    Uses an O(S) two-pointer subsequence match between old_q and new_q (zero heap
+    collections, 1:1 portable to embedded C++ on ESP32) to compute exact index-level
+    merged stops and marginal delays.
     """
 
     def __init__(
@@ -50,11 +51,18 @@ class MCTDDSAllocator(_BaseLocalAllocator):
             dst=request.dst,
             force_after_first=force_after_first,
         )
-        merged = {f for f in (request.src, request.dst) if f in old_q}
-        etas_after = estimate_etas(spec, state.floor, request.time_s, new_q, merged_stops=merged)
 
-        _, dst_idx = find_src_dst_indices(
+        # Two-pointer subsequence match BEFORE estimate_etas to get exact merged stop indices
+        matched_pairs = match_old_to_new_indices(old_q, new_q)
+        matched_new_indices = {new_idx for _, new_idx in matched_pairs}
+
+        src_idx, dst_idx = find_src_dst_indices(
             new_q, request.src, request.dst, force_after_first=force_after_first
+        )
+        merged_indices = {idx for idx in (src_idx, dst_idx) if idx in matched_new_indices}
+
+        etas_after = estimate_etas(
+            spec, state.floor, request.time_s, new_q, merged_indices=merged_indices
         )
         t_new = etas_after[dst_idx] - request.time_s
 
@@ -63,19 +71,9 @@ class MCTDDSAllocator(_BaseLocalAllocator):
 
         etas_before = estimate_etas(spec, state.floor, request.time_s, old_q)
 
-        # Match each occurrence of a floor in old_q to its corresponding occurrence in new_q
-        after_by_floor: dict[int, list[float]] = defaultdict(list)
-        for floor, eta in zip(new_q, etas_after):
-            after_by_floor[floor].append(eta)
-
-        seen_counts: dict[int, int] = defaultdict(int)
         total_stop_delay = 0.0
-        for floor, eta_before in zip(old_q, etas_before):
-            occ = seen_counts[floor]
-            seen_counts[floor] += 1
-            after_list = after_by_floor[floor]
-            eta_after = after_list[occ] if occ < len(after_list) else after_list[-1]
-            delay = eta_after - eta_before
+        for old_idx, new_idx in matched_pairs:
+            delay = etas_after[new_idx] - etas_before[old_idx]
             if delay > 0.0:
                 total_stop_delay += delay
 

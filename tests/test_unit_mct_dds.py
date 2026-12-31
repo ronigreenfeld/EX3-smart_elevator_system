@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from src.allocators import MCTDDSAllocator
+import pytest
+
+from src.allocators import MCTDDSAllocator, estimate_etas, match_old_to_new_indices
 from src.io import ConfigLoader
 from src.models import ElevatorState, Request
 
@@ -74,3 +76,22 @@ def test_mct_dds_all_full_edge_case_returns_valid_car() -> None:
     resp = alloc.allocate(req, states)
     assert resp.request_id == "R0001"
     assert resp.elevator_id in {"E1", "E2"}
+
+
+def test_two_pointer_match_preserves_order_with_duplicate_floors() -> None:
+    # old_q = [10, 5] (up to 10 then down to 5); new call (5 -> 8) yields [5, 8, 10, 5]
+    # Old stop at 5 (index 1) MUST match new index 3, NOT new index 0!
+    matched = match_old_to_new_indices([10, 5], [5, 8, 10, 5])
+    assert matched == [(0, 2), (1, 3)]
+
+
+def test_merged_indices_only_penalizes_actually_merged_stop() -> None:
+    config = ConfigLoader.load(CONFIGS_DIR / "office_20f_4e.json")
+    spec = config.building.elevators[0]
+    # old_q = [5, 10], new_q = [5, 10, 5, 2] -> index 2 (floor 5) is NEW, not merged
+    etas_no_merge = estimate_etas(spec, 0, 0.0, [5, 10, 5, 2], merged_indices=set())
+    etas_idx0_only = estimate_etas(spec, 0, 0.0, [5, 10, 5, 2], merged_indices={0})
+    # Index 0 gets +mean, and the extra dwell propagates; index 2 does NOT get a second +mean
+    diff_at_0 = etas_idx0_only[0] - etas_no_merge[0]
+    diff_at_2 = etas_idx0_only[2] - etas_no_merge[2]
+    assert diff_at_0 == pytest.approx(diff_at_2)  # only one extra boarding_time_s.mean total
