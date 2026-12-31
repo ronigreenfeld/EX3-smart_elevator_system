@@ -2,7 +2,13 @@
 
 from __future__ import annotations
 
-from src.allocators.base import IAllocator, estimate_etas, find_src_dst_indices, has_capacity
+from src.allocators.base import (
+    IAllocator,
+    estimate_etas,
+    find_src_dst_indices,
+    has_capacity,
+    match_old_to_new_indices,
+)
 from src.models.contract import (
     ElevatorSpec,
     ElevatorState,
@@ -149,10 +155,14 @@ class ETDAllocator(_BaseLocalAllocator):
                 dst=request.dst,
                 force_after_first=force_after,
             )
-            merged = {f for f in (request.src, request.dst) if f in old_q}
-            etas = estimate_etas(spec, state.floor, request.time_s, new_q, merged_stops=merged)
-            _, dst_idx = find_src_dst_indices(
+            matched_pairs = match_old_to_new_indices(old_q, new_q)
+            matched_new_indices = {new_idx for _, new_idx in matched_pairs}
+            src_idx, dst_idx = find_src_dst_indices(
                 new_q, request.src, request.dst, force_after_first=force_after
+            )
+            merged_indices = {idx for idx in (src_idx, dst_idx) if idx in matched_new_indices}
+            etas = estimate_etas(
+                spec, state.floor, request.time_s, new_q, merged_indices=merged_indices
             )
             t_new = etas[dst_idx] - request.time_s
             return (t_new, len(old_q), abs(state.floor - request.src), spec.id)

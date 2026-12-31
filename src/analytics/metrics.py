@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import bisect
 import math
 from dataclasses import dataclass
 
@@ -19,7 +20,7 @@ class SimulationMetrics:
     max_wait_s: float
     avg_ride_s: float
     unique_stops: int
-    stops_per_passenger: float
+    stops_per_passenger: float  # Mean intermediate stops experienced strictly between PICKUP & DROPOFF
 
 
 class MetricsCalculator:
@@ -39,29 +40,47 @@ class MetricsCalculator:
     @staticmethod
     def compute(output_rows: list[OutputCsvRow]) -> SimulationMetrics:
         by_req: dict[str, dict[OutputEvent, OutputCsvRow]] = {}
-        stop_keys: set[tuple[str, int, float]] = set()
+        # Unique stop events per car: (elevator_id, floor, rounded_time_s) -> exact time_s
+        stop_map: dict[tuple[str, int, float], float] = {}
 
         for row in output_rows:
             by_req.setdefault(row.request_id, {})[row.event] = row
             if row.event in (OutputEvent.PICKUP, OutputEvent.DROPOFF):
-                stop_keys.add((row.elevator_id, row.floor, round(row.time_s, 3)))
+                key = (row.elevator_id, row.floor, round(row.time_s, 3))
+                if key not in stop_map:
+                    stop_map[key] = row.time_s
+
+        # Build sorted stop timestamps per elevator for O(log S) intermediate-stop counting
+        stops_by_car: dict[str, list[float]] = {}
+        for (eid, _, _), exact_t in stop_map.items():
+            stops_by_car.setdefault(eid, []).append(exact_t)
+        for times in stops_by_car.values():
+            times.sort()
 
         waits: list[float] = []
         rides: list[float] = []
         ttds: list[float] = []
+        intermediate_stops: list[int] = []
 
+        eps = 1e-6
         for events in by_req.values():
             if (
                 OutputEvent.ASSIGN in events
                 and OutputEvent.PICKUP in events
                 and OutputEvent.DROPOFF in events
             ):
-                t_a = events[OutputEvent.ASSIGN].time_s
-                t_p = events[OutputEvent.PICKUP].time_s
-                t_d = events[OutputEvent.DROPOFF].time_s
+                r_a = events[OutputEvent.ASSIGN]
+                r_p = events[OutputEvent.PICKUP]
+                r_d = events[OutputEvent.DROPOFF]
+                t_a, t_p, t_d = r_a.time_s, r_p.time_s, r_d.time_s
                 waits.append(t_p - t_a)
                 rides.append(t_d - t_p)
                 ttds.append(t_d - t_a)
+
+                car_stops = stops_by_car.get(r_p.elevator_id, [])
+                lo = bisect.bisect_right(car_stops, t_p + eps)
+                hi = bisect.bisect_left(car_stops, t_d - eps)
+                intermediate_stops.append(max(0, hi - lo))
 
         n = len(ttds)
         if n == 0:
@@ -77,7 +96,6 @@ class MetricsCalculator:
             )
 
         waits_sorted = sorted(waits)
-        unique_stops = len(stop_keys)
         return SimulationMetrics(
             completed_requests=n,
             avg_ttd_s=sum(ttds) / n,
@@ -85,6 +103,6 @@ class MetricsCalculator:
             p95_wait_s=MetricsCalculator._percentile(waits_sorted, 0.95),
             max_wait_s=waits_sorted[-1],
             avg_ride_s=sum(rides) / n,
-            unique_stops=unique_stops,
-            stops_per_passenger=unique_stops / n,
+            unique_stops=len(stop_map),
+            stops_per_passenger=sum(intermediate_stops) / n,
         )

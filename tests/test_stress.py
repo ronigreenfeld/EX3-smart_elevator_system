@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from src.allocators import ETDAllocator, FCFSAllocator, SCANAllocator
+from src.allocators import ETDAllocator, FCFSAllocator, MCTDDSAllocator, SCANAllocator
 from src.io import ConfigLoader
 from src.models import OutputEvent, Request
 from src.simulator import ElevatorCar, SimulationEngine
@@ -14,7 +14,7 @@ from src.simulator import ElevatorCar, SimulationEngine
 CONFIGS_DIR = Path(__file__).resolve().parents[1] / "configs"
 
 
-@pytest.mark.parametrize("alloc_cls", [FCFSAllocator, SCANAllocator, ETDAllocator])
+@pytest.mark.parametrize("alloc_cls", [FCFSAllocator, SCANAllocator, ETDAllocator, MCTDDSAllocator])
 def test_100_call_lobby_burst_saturation_no_loss_no_overflow(alloc_cls) -> None:
     """100 passengers arrive at lobby within 10s; all cars saturate and must retry cleanly."""
     config = ConfigLoader.load(CONFIGS_DIR / "office_20f_4e.json")
