@@ -2,6 +2,8 @@
 
 End-to-end real-time **Destination Dispatch System (DDS)** for multi-story buildings. Passengers specify their target floor prior to boarding, enabling online stateless car allocation (`MCT-DDS`) that minimizes total time-to-destination while cutting intermediate stops in half.
 
+![Smart Elevator DDS — 3-Way Algorithm Race](docs/assets/demo.gif)
+
 ---
 
 ## Highlights
@@ -11,6 +13,13 @@ End-to-end real-time **Destination Dispatch System (DDS)** for multi-story build
 - **Strict JSON Schema Compliance**: 100% aligned with Draft 2020-12 contract ([schemas/shared_class_contract.schema.json](schemas/shared_class_contract.schema.json)) across `SimulationConfig`, `RequestsCsvRow`, `ElevatorState`, `Response`, and `OutputCsvRow`.
 - **Interactive Bilingual Web GUI (EN / עברית)**: Pure-observer FastAPI + WebSocket + HTML5 Canvas visualizer featuring a **3-way algorithm race**, live progress bars, destination-badged waiting queues, live incremental KPIs, hover tooltips, quick presets, and a dynamic **Custom Building Builder + JSON Export**.
 - **Comprehensive Test Suite**: 71 automated `pytest` tests covering JSON Schema contracts, unit physics, simulation invariants, saturation stress, multi-seed benchmarks, and Web GUI API/WebSocket streaming.
+
+---
+
+## Simulator & Visualizer
+
+- **Analytical DES Simulator**: Models multi-story buildings with heterogeneous or zoned elevator fleets (local/express ranges, negative basement floors, non-contiguous floor lists). Each trip uses exact triangular/trapezoidal velocity profiles, braking commit-point physics (`Next Committable Floor`), seeded stochastic boarding times (`boarding_time_s`), and hard person/weight capacity limits.
+- **Live 3-Way Web Visualizer**: Streams pure `FrameSnapshot` telemetry over WebSocket (`FastAPI` + `HTML5 Canvas`) with zero simulation logic on the client. Displays real-time elevator motion, door-wing opening/boarding states, express skip zones, destination-numbered waiting passengers colored by assigned car, live race progress bars, incremental KPIs, and an interactive Custom Building builder with JSON export.
 
 ---
 
