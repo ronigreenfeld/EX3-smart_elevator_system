@@ -6,6 +6,7 @@ import argparse
 from pathlib import Path
 
 from src.allocators import (
+    ESP32TcpAllocator,
     ETDAllocator,
     FCFSAllocator,
     IAllocator,
@@ -18,7 +19,7 @@ from src.io import ConfigLoader, ContractValidator, OutputCsvWriter, RequestsCsv
 from src.simulator import SimulationEngine
 
 
-def _build_allocator(name: str) -> IAllocator:
+def _build_allocator(name: str, args: argparse.Namespace | None = None) -> IAllocator:
     key = name.lower()
     if key == "fcfs":
         return FCFSAllocator()
@@ -30,6 +31,17 @@ def _build_allocator(name: str) -> IAllocator:
         return MCTDDSAllocator(weight_by_persons=True)
     if key in ("mct_dds_uniform", "mct-dds-uniform"):
         return MCTDDSAllocator(weight_by_persons=False)
+    if key == "esp32":
+        host = getattr(args, "esp_host", "elevator-esp32.local")
+        port = getattr(args, "esp_port", 5000)
+        timeout_ms = getattr(args, "esp_timeout_ms", 500)
+        mode = getattr(args, "esp_mode", "FALLBACK_LOCAL")
+        return ESP32TcpAllocator(
+            host=host,
+            port=port,
+            timeout_ms=timeout_ms,
+            fallback_mode=mode,
+        )
     raise ValueError(f"Unknown allocator: '{name}'")
 
 
@@ -48,16 +60,17 @@ def _cmd_generate(args: argparse.Namespace) -> None:
 def _cmd_simulate(args: argparse.Namespace) -> None:
     config = ConfigLoader.load(args.config)
     reqs = RequestsCsvIO.read(args.requests, building=config.building)
-    allocator = _build_allocator(args.algorithm)
+    allocator = _build_allocator(args.algorithm, args=args)
     res = SimulationEngine(config, allocator).run(reqs)
     OutputCsvWriter.write(args.output, res.output_rows)
     m = res.metrics
+    fb_str = f" | Fallbacks={res.fallback_count}" if args.algorithm.lower() == "esp32" else ""
     print(
         f"[{args.algorithm}] Completed={m.completed_requests} | "
         f"Total TTD={m.total_ttd_s:.2f}s | Avg TTD={m.avg_ttd_s:.2f}s | "
         f"Avg WT={m.avg_wait_s:.2f}s | P95 WT={m.p95_wait_s:.2f}s | "
         f"Max WT={m.max_wait_s:.2f}s | Stops/Pax={m.stops_per_passenger:.2f} | "
-        f"Stops={res.total_stops} -> {args.output}"
+        f"Stops={res.total_stops}{fb_str} -> {args.output}"
     )
 
 
@@ -123,6 +136,10 @@ def main(argv: list[str] | None = None) -> None:
     p_sim.add_argument("--requests", required=True, help="Input requests CSV path")
     p_sim.add_argument("--output", required=True, help="Output CSV path")
     p_sim.add_argument("--algorithm", default="mct_dds")
+    p_sim.add_argument("--esp-host", default="elevator-esp32.local")
+    p_sim.add_argument("--esp-port", type=int, default=5000)
+    p_sim.add_argument("--esp-timeout-ms", type=int, default=500)
+    p_sim.add_argument("--esp-mode", choices=["FALLBACK_LOCAL", "STRICT"], default="FALLBACK_LOCAL")
     p_sim.set_defaults(func=_cmd_simulate)
 
     p_bench = sub.add_parser("benchmark", help="Run allocator benchmark & ablation suite")
