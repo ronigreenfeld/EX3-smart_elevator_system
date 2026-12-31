@@ -10,11 +10,12 @@ Verification is structured across six automated layers to guarantee schema compl
 | Layer | Location | Objective | Execution |
 |-------|----------|-----------|-----------|
 | **1. Contract Tests** | `tests/test_contract.py` | Strict JSON Schema Draft 2020-12 validation | Every commit |
-| **2. Unit Tests** | `tests/test_unit_*.py` | Kinematics, `FloorSet`, generator, LOOK insertion, allocators | Every commit |
-| **3. Invariant Tests** | `tests/test_invariants.py` | Universal physical & logical laws across full simulations | Every commit |
-| **4. Stress & Edge Tests** | `tests/test_stress.py` | Express zoning, basements, non-contiguous floors, saturation bursts | Pre-merge |
-| **5. Benchmarks & Ablation** | `tests/test_benchmarks.py` | Quantitative comparison (`FCFS`, `SCAN`, `ETD`, `MCT-DDS`) & ablation | M4 / M7 |
-| **6. ESP32 HIL & Resilience** | `tests/test_esp32_hil.py` | Bit-exact PC vs. ESP32 decision parity + timeout/fallback handling | M6 |
+| **2. Unit Tests** | `tests/test_unit_*.py` | Domain models, generator, kinematics, LOOK/FIFO policies, `MCT-DDS` | Every commit |
+| **3. Invariant Tests** | `tests/test_invariants.py` | Universal physical & logical laws across all allocators & configs | Every commit |
+| **4. Stress & Edge Tests** | `tests/test_stress.py` | Express zoning, basements, non-contiguous floors, 100-call burst, weight caps | Pre-merge |
+| **5. Benchmarks & Ablation** | `tests/test_benchmarks.py` | Quantitative comparison (`FCFS`, `SCAN`, `ETD`, `MCT-DDS`) & FCFS regression | M4 / M7 |
+| **6. Web GUI API / WS** | `tests/test_gui_api.py` | REST endpoints, custom building schema validation, 3-way WS streaming | Every commit |
+| **7. ESP32 HIL *(Optional)*** | `tests/test_esp32_hil.py` | Bit-exact PC vs. ESP32 decision parity + timeout/fallback handling | M6 |
 
 ---
 

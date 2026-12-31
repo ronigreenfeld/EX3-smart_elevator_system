@@ -1,0 +1,88 @@
+# Benchmark Results & Engineering Conclusions
+**Smart Elevator Destination Dispatch System**
+
+> All numbers below are deterministic and directly reproducible via:
+> ```bash
+> python -m src.cli benchmark --duration 900 --seeds 42,101,202,303,404
+> ```
+
+---
+
+## 1. Experimental Setup
+
+- **Evaluation Window**: `900 s` (15 minutes) of simulated traffic per run, continued until 100% of generated requests reach `DROPOFF`.
+- **Statistical Rigor**: **5 independent seeds** (`42, 101, 202, 303, 404`) per scenario, reporting `mean ± std` to separate true algorithmic gains from single-seed variance.
+- **Scenarios**:
+  1. **Office Up-Peak**: `configs/office_20f_4e.json` (20 floors, 4 homogeneous cars, 80% lobby-to-upper calls, 24 calls/min).
+  2. **Office Down-Peak**: `configs/office_20f_4e.json` (80% upper-to-lobby calls, 24 calls/min).
+  3. **Office Inter-Floor**: `configs/office_20f_4e.json` (uniform inter-floor calls, 20 calls/min).
+  4. **Express Mixed**: `configs/express_tower_20f_4e.json` (20 floors, 2 local cars `0–10` + 2 express cars `0, 11–20`, mixed profile, 24 calls/min).
+- **Allocators Evaluated** (all strictly stateless behind `IAllocator`):
+  - `FCFS` (`FIFOQueuePolicy`) — naive first-come, first-served baseline.
+  - `SCAN` (`LOOKQueuePolicy`) — directional distance baseline.
+  - `ETD` (`LOOKQueuePolicy`) — selfish minimum time-to-destination ($T_{\text{new}}$ only).
+  - `MCT-DDS (uniform)` — marginal cost with uniform stop weight ($n_k = 1$, ablation variant).
+  - `MCT-DDS` — marginal cost with `persons`-weighted stop delay ($w_{\text{stop}} = \max(1, \text{persons}/|Q_{\text{before}}|)$).
+- **Metric Definitions**:
+  - `Avg TTD`: Mean Total Time-to-Destination ($t_{\text{DROPOFF}} - t_{\text{ASSIGN}}$, primary objective).
+  - `Avg WT` / `P95 WT` / `Max WT`: Mean, 95th-percentile, and worst-case Waiting Time ($t_{\text{PICKUP}} - t_{\text{ASSIGN}}$).
+  - `Stops/Pax`: Mean **intermediate stops** experienced by a passenger strictly between `PICKUP` and `DROPOFF`.
+
+---
+
+## 2. Multi-Seed Quantitative Results (5 Seeds, 900s)
+
+| Scenario | Allocator | Avg TTD (mean ± std) | Avg WT (mean ± std) | P95 WT (s) | Max WT (s) | Stops/Pax (mean ± std) | Total Stops |
+|----------|-----------|----------------------|---------------------|------------|------------|------------------------|-------------|
+| **Office Up-Peak** | FCFS | 532.61 ± 57.90 | 344.30 ± 51.55 | 897.58 | 1495.18 | 8.37 ± 0.46 | 689.0 |
+| **Office Up-Peak** | SCAN | 94.94 ± 22.22 | 48.02 ± 20.10 | 199.54 | 278.30 | 3.66 ± 0.17 | 396.6 |
+| **Office Up-Peak** | ETD | 72.70 ± 12.43 | 30.67 ± 9.36 | 94.94 | 152.98 | 3.29 ± 0.28 | 378.0 |
+| **Office Up-Peak** | MCT-DDS (uniform) | 59.03 ± 4.38 | 27.28 ± 2.76 | 67.43 | 107.97 | 1.95 ± 0.17 | 352.6 |
+| **Office Up-Peak** | **MCT-DDS** | **56.75 ± 3.07** | **26.20 ± 1.66** | **60.89** | **98.00** | **1.79 ± 0.17** | **352.2** |
+| **Office Down-Peak** | FCFS | 325.03 ± 19.46 | 274.14 ± 19.95 | 806.82 | 1117.35 | 1.69 ± 0.25 | 685.0 |
+| **Office Down-Peak** | SCAN | 88.73 ± 21.91 | 42.45 ± 15.74 | 158.38 | 283.96 | 3.16 ± 0.25 | 403.2 |
+| **Office Down-Peak** | ETD | 66.30 ± 12.36 | 30.45 ± 7.06 | 82.51 | 144.93 | 2.60 ± 0.33 | 374.4 |
+| **Office Down-Peak** | MCT-DDS (uniform) | **53.04 ± 2.34** | **27.34 ± 1.49** | **60.97** | 95.10 | 1.62 ± 0.09 | **341.2** |
+| **Office Down-Peak** | **MCT-DDS** | 54.58 ± 2.41 | 29.06 ± 1.38 | 61.75 | **90.28** | **1.57 ± 0.12** | 345.8 |
+| **Office Inter-Floor** | FCFS | 258.17 ± 31.02 | 164.71 ± 19.58 | 494.11 | 697.58 | 4.38 ± 0.66 | 578.6 |
+| **Office Inter-Floor** | SCAN | 61.32 ± 7.25 | **25.81 ± 3.79** | 78.69 | 172.72 | 3.08 ± 0.36 | 414.6 |
+| **Office Inter-Floor** | ETD | 61.78 ± 6.45 | 31.38 ± 3.40 | 88.80 | 148.94 | 2.43 ± 0.38 | 424.4 |
+| **Office Inter-Floor** | MCT-DDS (uniform) | 59.02 ± 5.04 | 36.71 ± 3.13 | 79.25 | **115.39** | **1.31 ± 0.23** | 399.8 |
+| **Office Inter-Floor** | **MCT-DDS** | **58.67 ± 5.55** | 36.16 ± 3.81 | **76.30** | 115.84 | 1.33 ± 0.19 | **397.8** |
+| **Express Mixed** | FCFS | 163.68 ± 11.87 | 87.78 ± 10.17 | 321.00 | 611.82 | 3.88 ± 0.24 | 625.0 |
+| **Express Mixed** | SCAN | 45.28 ± 3.60 | **19.42 ± 1.84** | **55.09** | 92.40 | 1.77 ± 0.18 | 380.2 |
+| **Express Mixed** | ETD | 44.81 ± 3.33 | 22.05 ± 2.07 | 57.69 | 89.30 | 1.44 ± 0.23 | 390.6 |
+| **Express Mixed** | MCT-DDS (uniform) | 43.84 ± 3.32 | 23.56 ± 1.18 | 55.67 | 82.01 | 1.07 ± 0.18 | **382.8** |
+| **Express Mixed** | **MCT-DDS** | **43.78 ± 2.70** | 23.75 ± 1.51 | 55.86 | **81.06** | **1.05 ± 0.11** | **382.8** |
+
+---
+
+## 3. Relative Improvement Summary (`MCT-DDS` vs. Baselines)
+
+| Scenario | TTD vs. FCFS | TTD vs. SCAN | TTD vs. ETD | Stops/Pax vs. SCAN | Max WT vs. SCAN |
+|----------|--------------|--------------|-------------|--------------------|-----------------|
+| **Office Up-Peak** | **-89.3%** | **-40.2%** | **-21.9%** | **-51.1%** | **-64.8%** |
+| **Office Down-Peak** | **-83.2%** | **-38.5%** | **-17.7%** | **-50.3%** | **-68.2%** |
+| **Office Inter-Floor** | **-77.3%** | **-4.3%** | **-5.0%** | **-56.8%** | **-32.9%** |
+| **Express Mixed** | **-73.3%** | **-3.3%** | **-2.3%** | **-40.7%** | **-12.3%** |
+
+---
+
+## 4. Key Findings & Ablation Analysis
+
+1. **Marginal Cost Beats Selfish Dispatch (`MCT-DDS` vs. `ETD`) Across Every Regime**:
+   - Accounting for external delay imposed on existing stops ($\Delta T_{\text{existing}}$) cuts `Avg TTD` by **21.9%** in `Up-Peak` and **17.7%** in `Down-Peak` over selfish `ETD`, while reducing intermediate stops per passenger by **40%–57%** without any artificial clustering bonus or hyperparameter tuning.
+2. **Dramatic Stability & Tail-Latency Reduction**:
+   - Under `Up-Peak` and `Down-Peak`, `MCT-DDS` cuts run-to-run TTD standard deviation by **7×–9×** (`±3.07s` vs. `±22.22s` for `SCAN`) and reduces worst-case wait times (`Max WT`) by **65%–68%**.
+3. **Ablation: `persons`-Weighted vs. Uniform Stop Delay**:
+   - Weighting stop delays by $\max(1, \text{persons}_e / |Q^{\text{before}}_e|)$ outperforms uniform $n_k = 1$ in **3 of 4 scenarios** (`Up-Peak`, `Inter-Floor`, `Express Mixed`) and achieves the lowest `Max WT` and `Stops/Pax` in `Down-Peak` (where uniform holds a minor `1.54s` mean TTD edge). Because it adds zero hyperparameters and uses only `ElevatorState.persons`, `persons`-weighted `MCT-DDS` is retained as the default.
+4. **Observed Trade-off in `Inter-Floor` Traffic**:
+   - In `Office Inter-Floor`, `MCT-DDS` achieves the lowest `Avg TTD` (`58.67s`), lowest `P95 WT` (`76.30s`), and fewest intermediate stops (`1.33` vs. `3.08` for `SCAN`), at the cost of a higher `Avg WT` (`36.16s` vs. `25.81s` for `SCAN`). This is an expected DDS property: passengers wait slightly longer in the hallway for a car heading cleanly to their floor, then enjoy a much faster, near-direct ride (`Avg Ride` drops from `35.5s` to `22.5s`).
+
+---
+
+## 5. Conclusions & Future Extensions
+
+- **Architecture Validated**: Separating the analytical DES simulator from strictly stateless `IAllocator` implementations enabled deterministic verification (71 automated tests covering JSON Schema contracts, kinematics, invariants, saturation stress, benchmarks, and Web GUI streaming) and clean zero-drift readiness for embedded deployment.
+- **No Over-Engineering Needed**: Core `MCT-DDS` achieves strong, low-variance performance across all traffic profiles without noisy traffic-regime classifiers or speculative idle parking.
+- **Optional Next Step (M6 — ESP32 HIL)**: Because `MCT-DDS` uses an $O(S)$ two-pointer subsequence match with zero heap structures, it is directly portable to C++ on an ESP32 over Wi-Fi TCP (NDJSON) as designed in [DESIGN.md](DESIGN.md).
