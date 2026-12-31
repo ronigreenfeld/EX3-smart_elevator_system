@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Smart Elevator DDS — Visualizer</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-dot"></span>
+      <h1>Smart Elevator DDS</h1>
+    </div>
+
+    <div class="controls-row">
+      <label class="field">
+        <span>Building</span>
+        <select id="cfgSelect"></select>
+      </label>
+      <label class="field">
+        <span>Profile</span>
+        <select id="profileSelect"></select>
+      </label>
+      <label class="field field-sm">
+        <span>Duration (s)</span>
+        <input id="durationInput" type="number" min="60" max="1800" step="60" value="300" />
+      </label>
+      <label class="field">
+        <span>Algorithm A</span>
+        <select id="algoASelect"></select>
+      </label>
+      <label class="field">
+        <span>Compare B</span>
+        <select id="algoBSelect"></select>
+      </label>
+      <button id="runBtn" class="btn btn-primary">Run</button>
+    </div>
+  </header>
+
+  <section class="playback-bar">
+    <div class="playback-buttons">
+      <button id="playPauseBtn" class="btn" disabled>Play</button>
+      <button id="stepBtn" class="btn" disabled>Step</button>
+      <button id="resetBtn" class="btn" disabled>Reset</button>
+    </div>
+
+    <div class="timeline-wrap">
+      <input id="timelineSlider" type="range" min="0" max="0" value="0" disabled />
+      <span id="clockLabel" class="mono">t = 0.0s</span>
+    </div>
+
+    <div class="speed-wrap">
+      <span class="muted">Speed</span>
+      <select id="speedSelect">
+        <option value="1">1x</option>
+        <option value="2">2x</option>
+        <option value="5" selected>5x</option>
+        <option value="10">10x</option>
+        <option value="20">20x</option>
+      </select>
+      <span id="connBadge" class="badge">Connecting...</span>
+    </div>
+  </section>
+
+  <main id="panelsGrid" class="panels-grid"></main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
