@@ -77,6 +77,12 @@ def _cmd_benchmark(args: argparse.Namespace) -> None:
     print(BenchmarkRunner.format_multi_seed_markdown_table(rows))
 
 
+def _cmd_gui(args: argparse.Namespace) -> None:
+    import uvicorn
+
+    uvicorn.run("src.gui.server:app", host=args.host, port=args.port, reload=False)
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="smart-elevator")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -101,6 +107,11 @@ def main(argv: list[str] | None = None) -> None:
     p_bench.add_argument("--duration", type=float, default=900.0)
     p_bench.add_argument("--seeds", default="42,101,202,303,404")
     p_bench.set_defaults(func=_cmd_benchmark)
+
+    p_gui = sub.add_parser("gui", help="Launch local Web GUI server")
+    p_gui.add_argument("--host", default="127.0.0.1")
+    p_gui.add_argument("--port", type=int, default=8000)
+    p_gui.set_defaults(func=_cmd_gui)
 
     args = parser.parse_args(argv)
     args.func(args)
