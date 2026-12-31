@@ -85,6 +85,27 @@ body {
   width: 84px;
 }
 
+.field-xs input {
+  width: 72px;
+}
+
+.custom-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  padding: 10px 20px;
+  background: #131f33;
+  border-bottom: 1px solid var(--border);
+}
+
+.custom-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+  padding-bottom: 7px;
+}
+
 .btn {
   background: var(--surface-2);
   color: var(--text);

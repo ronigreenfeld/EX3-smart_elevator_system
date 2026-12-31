@@ -117,7 +117,15 @@ const I18N = {
       "office_20f_4e.json": "Office Tower (20F, 4 Cars)",
       "express_tower_20f_4e.json": "Express Tower (20F, 2 Local + 2 Express)",
       "residential_basement_10f_2e.json": "Residential + Basements (-2..8, 2 Cars)",
+      __custom__: "Custom Building...",
     },
+    customTitle: "Custom Building:",
+    minFloor: "Min Floor",
+    maxFloor: "Max Floor",
+    numCars: "Elevators",
+    carCap: "Capacity",
+    carSpeed: "Speed (fl/s)",
+    exportJson: "Export JSON",
   },
   he: {
     brandTitle: "מערכת מעלית חכמה (DDS)",
@@ -184,7 +192,15 @@ const I18N = {
       "office_20f_4e.json": "מגדל משרדים (20 קומות, 4 מעליות)",
       "express_tower_20f_4e.json": "מגדל אקספרס (20 קומות, 2 רגילות + 2 אקספרס)",
       "residential_basement_10f_2e.json": "מגורים + מרתפים (-2..8, 2 מעליות)",
+      __custom__: "בניין מותאם אישית...",
     },
+    customTitle: "בניין מותאם אישית:",
+    minFloor: "קומת מינימום",
+    maxFloor: "קומת מקסימום",
+    numCars: "מעליות",
+    carCap: "קיבולת תא",
+    carSpeed: "מהירות (ק'/ש')",
+    exportJson: "ייצוא JSON",
   },
 };
 
@@ -222,6 +238,13 @@ const connBadge = document.getElementById("connBadge");
 const raceBar = document.getElementById("raceBar");
 const panelsGrid = document.getElementById("panelsGrid");
 const carTooltip = document.getElementById("carTooltip");
+const customBuildingBar = document.getElementById("customBuildingBar");
+const customMinFloor = document.getElementById("customMinFloor");
+const customMaxFloor = document.getElementById("customMaxFloor");
+const customNumCars = document.getElementById("customNumCars");
+const customCapacity = document.getElementById("customCapacity");
+const customSpeed = document.getElementById("customSpeed");
+const exportJsonBtn = document.getElementById("exportJsonBtn");
 
 function t(key) {
   return I18N[currentLang][key];
@@ -271,10 +294,12 @@ function populateDropdownLabels() {
   if (!apiOptions) return;
 
   const prevCfg = cfgSelect.value || apiOptions.configs[0] || "";
-  cfgSelect.innerHTML = apiOptions.configs
+  const cfgOpts = apiOptions.configs
     .map((c) => `<option value="${c}">${buildingLabel(c)}</option>`)
     .join("");
+  cfgSelect.innerHTML = `${cfgOpts}<option value="__custom__">${buildingLabel("__custom__")}</option>`;
   if (prevCfg) cfgSelect.value = prevCfg;
+  customBuildingBar.hidden = cfgSelect.value !== "__custom__";
 
   const prevProfile = profileSelect.value || "up_peak";
   profileSelect.innerHTML = apiOptions.profiles
@@ -348,6 +373,17 @@ function sendCmd(payload) {
   }
 }
 
+function getCustomBuildingPayload() {
+  return {
+    min_floor: Number(customMinFloor.value) || 0,
+    max_floor: Number(customMaxFloor.value) || 15,
+    num_elevators: Number(customNumCars.value) || 4,
+    max_persons: Number(customCapacity.value) || 10,
+    max_speed: Number(customSpeed.value) || 2.0,
+    seed: 42,
+  };
+}
+
 function startCurrentSimulation() {
   const algos = [];
   for (const val of [algoASelect.value, algoBSelect.value, algoCSelect.value]) {
@@ -355,7 +391,7 @@ function startCurrentSimulation() {
       algos.push(val);
     }
   }
-  sendCmd({
+  const payload = {
     cmd: "start",
     config_name: cfgSelect.value,
     profile: profileSelect.value,
@@ -364,7 +400,11 @@ function startCurrentSimulation() {
     algorithms: algos,
     sample_dt_s: 0.25,
     autoplay: true,
-  });
+  };
+  if (cfgSelect.value === "__custom__") {
+    payload.custom_building = getCustomBuildingPayload();
+  }
+  sendCmd(payload);
   sendCmd({ cmd: "speed", value: Number(speedSelect.value) || 5 });
 }
 
@@ -906,6 +946,31 @@ function drawBuildingCanvas(node, meta, frame) {
   });
 }
 
+cfgSelect.addEventListener("change", () => {
+  customBuildingBar.hidden = cfgSelect.value !== "__custom__";
+});
+
+exportJsonBtn.addEventListener("click", async () => {
+  const res = await fetch("/api/custom-config", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(getCustomBuildingPayload()),
+  });
+  if (!res.ok) {
+    const err = await res.json();
+    alert(`${t("errorPrefix")}${err.detail || res.statusText}`);
+    return;
+  }
+  const data = await res.json();
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `custom_${data.building.floors.min}to${data.building.floors.max}_${data.building.elevators.length}e.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+});
+
 langToggleBtn.addEventListener("click", () => {
   currentLang = currentLang === "en" ? "he" : "en";
   localStorage.setItem("dds_lang", currentLang);
@@ -919,6 +984,7 @@ document.querySelectorAll(".btn-preset").forEach((btn) => {
     const preset = PRESETS[btn.getAttribute("data-preset")];
     if (!preset) return;
     cfgSelect.value = preset.config_name;
+    customBuildingBar.hidden = true;
     profileSelect.value = preset.profile;
     durationInput.value = preset.duration_s;
     rateInput.value = preset.rate_per_min;

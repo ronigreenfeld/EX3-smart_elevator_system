@@ -21,7 +21,7 @@ from src.allocators import (
 )
 from src.analytics import BenchmarkRunner, BenchmarkScenario
 from src.generator import RequestGenerator, TrafficProfile
-from src.io import ConfigLoader
+from src.io import ConfigLoader, ContractValidator
 from src.models import SimulationConfig
 from src.simulator import FrameSnapshot, SimulationEngine
 
@@ -114,6 +114,15 @@ class BenchmarkRequest(BaseModel):
     rate_per_min: float = Field(default=24.0, gt=0, le=120)
 
 
+class CustomBuildingSpec(BaseModel):
+    min_floor: int = Field(default=0, ge=-5, le=0)
+    max_floor: int = Field(default=15, ge=2, le=50)
+    num_elevators: int = Field(default=4, ge=1, le=8)
+    max_persons: int = Field(default=10, ge=2, le=24)
+    max_speed: float = Field(default=2.0, ge=0.5, le=5.0)
+    seed: int = Field(default=42, ge=0, le=999999)
+
+
 class StartSimCommand(BaseModel):
     config_name: str = "office_20f_4e.json"
     profile: str = "up_peak"
@@ -124,6 +133,57 @@ class StartSimCommand(BaseModel):
     )
     sample_dt_s: float = Field(default=0.25, ge=0.05, le=1.0)
     autoplay: bool = True
+    custom_building: CustomBuildingSpec | None = None
+
+
+def _build_custom_config(spec: CustomBuildingSpec) -> SimulationConfig:
+    """Build and schema-validate a dynamic SimulationConfig from GUI custom parameters."""
+    if spec.min_floor >= spec.max_floor:
+        raise ValueError("min_floor must be strictly less than max_floor")
+
+    span = spec.max_floor - spec.min_floor
+    lobby = 0 if spec.min_floor <= 0 <= spec.max_floor else spec.min_floor
+    accel = max(0.5, round(spec.max_speed * 0.5, 2))
+
+    elevators = []
+    for i in range(spec.num_elevators):
+        init_f = (
+            spec.min_floor + round(i * span / max(1, spec.num_elevators - 1))
+            if spec.num_elevators > 1
+            else lobby
+        )
+        init_f = max(spec.min_floor, min(spec.max_floor, init_f))
+        elevators.append(
+            {
+                "id": f"E{i + 1}",
+                "floors": {"min": spec.min_floor, "max": spec.max_floor},
+                "initial_floor": init_f,
+                "max_weight_kg": round(spec.max_persons * 80.0, 1),
+                "max_persons": spec.max_persons,
+                "door_open_s": 2.0,
+                "door_close_s": 2.0,
+                "max_speed_floors_per_s": spec.max_speed,
+                "acceleration_floors_per_s2": accel,
+                "boarding_time_s": {"mean": 1.2, "std": 0.3, "min": 0.5},
+            }
+        )
+
+    raw = {
+        "seed": spec.seed,
+        "building": {
+            "name": f"Custom {spec.min_floor}..{spec.max_floor} ({spec.num_elevators} Cars)",
+            "floors": {"min": spec.min_floor, "max": spec.max_floor},
+            "metadata": {
+                "building_type": "mixed",
+                "lobby_floor": lobby,
+                "occupants": max(100, (span + 1) * 30),
+                "notes": "Dynamically generated via Web GUI",
+            },
+            "elevators": elevators,
+        },
+    }
+    ContractValidator().validate_simulation_config(raw)
+    return SimulationConfig.from_dict(raw)
 
 
 def _execute_simulations(
@@ -183,6 +243,15 @@ def create_app(configs_dir: Path = DEFAULT_CONFIGS_DIR) -> FastAPI:
             "algorithms": AVAILABLE_ALGORITHMS,
             "profiles": [p.value for p in TrafficProfile],
         }
+
+    @application.post("/api/custom-config")
+    def build_custom_config_endpoint(spec: CustomBuildingSpec) -> dict[str, Any]:
+        """Return a schema-validated SimulationConfig JSON for download/export."""
+        try:
+            cfg = _build_custom_config(spec)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return cfg.to_dict()
 
     @application.post("/api/benchmark")
     def run_benchmark(body: BenchmarkRequest) -> dict[str, Any]:
@@ -261,7 +330,11 @@ def create_app(configs_dir: Path = DEFAULT_CONFIGS_DIR) -> FastAPI:
                 if cmd == "start":
                     try:
                         start_cmd = StartSimCommand(**{k: v for k, v in msg.items() if k != "cmd"})
-                        config = _resolve_config(start_cmd.config_name)
+                        if start_cmd.config_name == "__custom__" or start_cmd.custom_building is not None:
+                            cb = start_cmd.custom_building or CustomBuildingSpec()
+                            config = _build_custom_config(cb)
+                        else:
+                            config = _resolve_config(start_cmd.config_name)
                         runs, req_count = await asyncio.to_thread(
                             _execute_simulations, config, start_cmd
                         )
