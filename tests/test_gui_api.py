@@ -58,10 +58,15 @@ def test_gui_websocket_streams_pure_frame_snapshots() -> None:
         assert init_msg["type"] == "init"
         assert init_msg["building"]["name"] == "Apex Express Tower"
         assert init_msg["total_frames"] > 1
+        # Final run summaries sent ONCE in init (not duplicated in every frame)
+        assert len(init_msg["summaries"]) == 2
+        assert "metrics" in init_msg["summaries"][0]
 
         frame0 = ws.receive_json()
         assert frame0["type"] == "frame"
         assert frame0["frame_index"] == 0
+        assert "sim_time_s" in frame0
+        assert "final_metrics" not in frame0["panels"][0]
         assert len(frame0["panels"]) == 2
         assert frame0["panels"][0]["algorithm"] == "mct_dds"
         assert frame0["panels"][1]["algorithm"] == "scan"
@@ -72,11 +77,13 @@ def test_gui_websocket_streams_pure_frame_snapshots() -> None:
         frame1 = ws.receive_json()
         assert frame1["frame_index"] == 1
 
-        # Seek to end and verify all requests complete
+        # Seek to end and verify global sim_time_s tracks the longest-running panel
         last_idx = init_msg["total_frames"] - 1
         ws.send_json({"cmd": "seek", "frame_index": last_idx})
         frame_end = ws.receive_json()
         assert frame_end["frame_index"] == last_idx
+        max_panel_t = max(p["frame"]["time_s"] for p in frame_end["panels"])
+        assert frame_end["sim_time_s"] == max_panel_t
         for panel in frame_end["panels"]:
             assert panel["done"] is True
             assert panel["frame"]["completed_count"] == panel["frame"]["total_requests"]
@@ -85,3 +92,17 @@ def test_gui_websocket_streams_pure_frame_snapshots() -> None:
         ws.send_json({"cmd": "reset"})
         frame_reset = ws.receive_json()
         assert frame_reset["frame_index"] == 0
+
+
+def test_gui_websocket_rejects_out_of_bounds_start_command() -> None:
+    client = TestClient(create_app())
+    with client.websocket_connect("/ws/simulate") as ws:
+        ws.send_json(
+            {
+                "cmd": "start",
+                "config_name": "office_20f_4e.json",
+                "duration_s": 100000,  # exceeds 3600s limit
+            }
+        )
+        err = ws.receive_json()
+        assert err["type"] == "error"

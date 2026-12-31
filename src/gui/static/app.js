@@ -15,6 +15,7 @@ const CAR_PALETTE = [
 
 let ws = null;
 let buildingMeta = null;
+let runSummaries = [];
 let carColors = {};
 let isPlaying = false;
 let panelNodes = [];
@@ -84,9 +85,20 @@ function connectWS() {
     const msg = JSON.parse(evt.data);
     if (msg.type === "init") {
       buildingMeta = msg.building;
+      runSummaries = msg.summaries || [];
       carColors = {};
       buildingMeta.elevators.forEach((e, idx) => {
         carColors[e.id] = CAR_PALETTE[idx % CAR_PALETTE.length];
+      });
+      ensurePanels(runSummaries);
+      runSummaries.forEach((summary, idx) => {
+        const node = panelNodes[idx];
+        const m = summary.metrics;
+        node.kpis.ttd.textContent = `${m.avg_ttd_s.toFixed(1)}s`;
+        node.kpis.wt.textContent = `${m.avg_wait_s.toFixed(1)}s`;
+        node.kpis.p95.textContent = `${m.p95_wait_s.toFixed(1)}s`;
+        node.kpis.sp.textContent = m.stops_per_passenger.toFixed(2);
+        node.kpis.stops.textContent = String(summary.total_stops);
       });
       timelineSlider.max = Math.max(0, msg.total_frames - 1);
       timelineSlider.value = 0;
@@ -122,6 +134,7 @@ function ensurePanels(panels) {
       <div class="canvas-wrap">
         <canvas></canvas>
       </div>
+      <div class="kpi-header">Final Run Summary</div>
       <div class="kpi-strip">
         <div class="kpi"><span class="kpi-label">Avg TTD</span><span class="kpi-val" data-k="ttd">-</span></div>
         <div class="kpi"><span class="kpi-label">Avg WT</span><span class="kpi-val" data-k="wt">-</span></div>
@@ -153,24 +166,17 @@ function renderFrameMessage(msg) {
   playPauseBtn.textContent = isPlaying ? "Pause" : "Play";
   timelineSlider.value = msg.frame_index;
 
-  const firstFrame = msg.panels[0]?.frame;
-  if (firstFrame) {
-    clockLabel.textContent = `t = ${firstFrame.time_s.toFixed(1)}s`;
-  }
+  // Global clock advances with the longest-running panel (never freezes when panel 0 finishes)
+  clockLabel.textContent = `t = ${Number(msg.sim_time_s || 0).toFixed(1)}s`;
 
   ensurePanels(msg.panels);
 
   msg.panels.forEach((panel, idx) => {
     const node = panelNodes[idx];
     const f = panel.frame;
-    node.statusEl.textContent = `${f.completed_count} / ${f.total_requests} completed`;
-
-    const m = panel.final_metrics;
-    node.kpis.ttd.textContent = `${m.avg_ttd_s.toFixed(1)}s`;
-    node.kpis.wt.textContent = `${m.avg_wait_s.toFixed(1)}s`;
-    node.kpis.p95.textContent = `${m.p95_wait_s.toFixed(1)}s`;
-    node.kpis.sp.textContent = m.stops_per_passenger.toFixed(2);
-    node.kpis.stops.textContent = String(panel.total_stops);
+    node.statusEl.textContent = panel.done
+      ? `Done @ ${Number(panel.elapsed_sim_s).toFixed(1)}s (${f.completed_count}/${f.total_requests})`
+      : `${f.completed_count} / ${f.total_requests} completed`;
 
     drawBuildingCanvas(node.canvas, buildingMeta, f);
   });
@@ -250,11 +256,24 @@ function drawBuildingCanvas(canvas, meta, frame) {
     const cx = shaftAreaX + colW * (idx + 0.5);
     const color = carColors[car.elevator_id] || "#38bdf8";
 
-    // Shaft background (only across served floor range)
+    // Shaft background (subtle between min_floor and max_floor)
     const topY = yForFloor(elevMeta ? elevMeta.max_floor : maxF);
     const botY = yForFloor(elevMeta ? elevMeta.min_floor : minF);
-    ctx.fillStyle = "rgba(30, 41, 59, 0.55)";
+    ctx.fillStyle = "rgba(30, 41, 59, 0.45)";
     ctx.fillRect(cx - carW / 2 - 4, topY - carH / 2, carW + 8, botY - topY + carH);
+
+    // Subtle served-floor ticks (clearly shows express skip zones on zoned towers)
+    if (elevMeta && Array.isArray(elevMeta.floors)) {
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.28)";
+      ctx.lineWidth = 1;
+      for (const sf of elevMeta.floors) {
+        const sy = yForFloor(sf);
+        ctx.beginPath();
+        ctx.moveTo(cx - carW / 2 - 2, sy);
+        ctx.lineTo(cx + carW / 2 + 2, sy);
+        ctx.stroke();
+      }
+    }
 
     // Shaft header label
     ctx.fillStyle = color;

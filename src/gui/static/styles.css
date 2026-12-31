@@ -229,12 +229,21 @@ body {
   display: block;
 }
 
+.kpi-header {
+  padding: 6px 14px 2px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
 .kpi-strip {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
   gap: 8px;
-  padding: 10px 14px;
-  border-top: 1px solid var(--border);
+  padding: 6px 14px 10px;
   background: var(--surface);
 }
 

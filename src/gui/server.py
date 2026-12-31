@@ -10,7 +10,7 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from src.allocators import (
     ETDAllocator,
@@ -102,6 +102,47 @@ class BenchmarkRequest(BaseModel):
     rate_per_min: float = Field(default=24.0, gt=0, le=120)
 
 
+class StartSimCommand(BaseModel):
+    config_name: str = "office_20f_4e.json"
+    profile: str = "up_peak"
+    duration_s: float = Field(default=300.0, gt=0, le=3600)
+    rate_per_min: float = Field(default=24.0, gt=0, le=120)
+    algorithms: list[str] = Field(default_factory=lambda: ["mct_dds", "scan"], min_length=1, max_length=2)
+    sample_dt_s: float = Field(default=0.25, ge=0.05, le=1.0)
+    autoplay: bool = True
+
+
+def _execute_simulations(
+    config: SimulationConfig,
+    cmd: StartSimCommand,
+) -> tuple[list[dict[str, Any]], int]:
+    """CPU-bound DES execution offloaded to a worker thread via asyncio.to_thread."""
+    reqs = RequestGenerator(config).generate(
+        duration_s=cmd.duration_s,
+        profile=TrafficProfile(cmd.profile),
+        rate_per_min=cmd.rate_per_min,
+    )
+    runs: list[dict[str, Any]] = []
+    for algo_key in cmd.algorithms:
+        frames: list[dict[str, Any]] = []
+        res = SimulationEngine(config, _make_allocator(algo_key)).run(
+            reqs,
+            sample_dt_s=cmd.sample_dt_s,
+            on_frame=lambda f, buf=frames: buf.append(_serialize_frame(f)),
+        )
+        runs.append(
+            {
+                "algorithm": algo_key,
+                "label": AVAILABLE_ALGORITHMS.get(algo_key, algo_key),
+                "frames": frames,
+                "metrics": asdict(res.metrics),
+                "total_stops": res.total_stops,
+                "elapsed_sim_s": round(res.elapsed_sim_s, 1),
+            }
+        )
+    return runs, len(reqs)
+
+
 def create_app(configs_dir: Path = DEFAULT_CONFIGS_DIR) -> FastAPI:
     """Create the FastAPI application with pure-observer WebSocket streaming."""
     application = FastAPI(title="Smart Elevator DDS Visualizer")
@@ -110,7 +151,6 @@ def create_app(configs_dir: Path = DEFAULT_CONFIGS_DIR) -> FastAPI:
         application.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
     def _resolve_config(config_name: str) -> SimulationConfig:
-        # Prevent path traversal
         safe_name = Path(config_name).name
         cfg_path = configs_dir / safe_name
         if not cfg_path.is_file():
@@ -131,7 +171,8 @@ def create_app(configs_dir: Path = DEFAULT_CONFIGS_DIR) -> FastAPI:
         }
 
     @application.post("/api/benchmark")
-    async def run_benchmark(body: BenchmarkRequest) -> dict[str, Any]:
+    def run_benchmark(body: BenchmarkRequest) -> dict[str, Any]:
+        """Sync handler so FastAPI runs CPU-bound benchmarking in its threadpool."""
         config = _resolve_config(body.config_name)
         reqs = RequestGenerator(config).generate(
             duration_s=body.duration_s,
@@ -153,29 +194,33 @@ def create_app(configs_dir: Path = DEFAULT_CONFIGS_DIR) -> FastAPI:
         frame_idx = 0
         max_frames = 0
         playing = False
-        speed = 4.0
+        speed = 5.0
         sample_dt_s = 0.25
 
         async def send_current_frame() -> None:
             if not runs:
                 return
             panels = []
+            max_panel_time = 0.0
             for run in runs:
                 frames = run["frames"]
                 idx = min(frame_idx, len(frames) - 1)
+                frame_data = frames[idx]
+                if frame_data["time_s"] > max_panel_time:
+                    max_panel_time = frame_data["time_s"]
                 panels.append(
                     {
                         "algorithm": run["algorithm"],
                         "label": run["label"],
-                        "frame": frames[idx],
+                        "frame": frame_data,
                         "done": frame_idx >= len(frames) - 1,
-                        "final_metrics": run["metrics"],
-                        "total_stops": run["total_stops"],
+                        "elapsed_sim_s": run["elapsed_sim_s"],
                     }
                 )
             await websocket.send_json(
                 {
                     "type": "frame",
+                    "sim_time_s": round(max_panel_time, 3),
                     "frame_index": frame_idx,
                     "total_frames": max_frames,
                     "playing": playing,
@@ -200,53 +245,41 @@ def create_app(configs_dir: Path = DEFAULT_CONFIGS_DIR) -> FastAPI:
 
                 cmd = msg.get("cmd")
                 if cmd == "start":
-                    cfg_name = str(msg.get("config_name", "office_20f_4e.json"))
-                    profile_str = str(msg.get("profile", "up_peak"))
-                    duration_s = float(msg.get("duration_s", 300.0))
-                    rate_per_min = float(msg.get("rate_per_min", 24.0))
-                    sample_dt_s = max(0.05, min(1.0, float(msg.get("sample_dt_s", 0.25))))
-                    algos = msg.get("algorithms") or ["mct_dds", "scan"]
-                    algos = [str(a) for a in algos[:2]]  # Up to 2 side-by-side panels
-
                     try:
-                        config = _resolve_config(cfg_name)
-                        reqs = RequestGenerator(config).generate(
-                            duration_s=duration_s,
-                            profile=TrafficProfile(profile_str),
-                            rate_per_min=rate_per_min,
+                        start_cmd = StartSimCommand(**{k: v for k, v in msg.items() if k != "cmd"})
+                        config = _resolve_config(start_cmd.config_name)
+                        runs, req_count = await asyncio.to_thread(
+                            _execute_simulations, config, start_cmd
                         )
-                        runs = []
-                        for algo_key in algos:
-                            frames: list[dict[str, Any]] = []
-                            res = SimulationEngine(config, _make_allocator(algo_key)).run(
-                                reqs,
-                                sample_dt_s=sample_dt_s,
-                                on_frame=lambda f, buf=frames: buf.append(_serialize_frame(f)),
-                            )
-                            runs.append(
-                                {
-                                    "algorithm": algo_key,
-                                    "label": AVAILABLE_ALGORITHMS.get(algo_key, algo_key),
-                                    "frames": frames,
-                                    "metrics": asdict(res.metrics),
-                                    "total_stops": res.total_stops,
-                                }
-                            )
+                        sample_dt_s = start_cmd.sample_dt_s
                         max_frames = max((len(r["frames"]) for r in runs), default=0)
                         frame_idx = 0
-                        playing = bool(msg.get("autoplay", True))
+                        playing = start_cmd.autoplay
+
+                        # Send static building meta & final run summaries ONCE in init
                         await websocket.send_json(
                             {
                                 "type": "init",
                                 "building": _serialize_building_meta(config),
                                 "total_frames": max_frames,
                                 "sample_dt_s": sample_dt_s,
-                                "request_count": len(reqs),
+                                "request_count": req_count,
+                                "summaries": [
+                                    {
+                                        "algorithm": r["algorithm"],
+                                        "label": r["label"],
+                                        "metrics": r["metrics"],
+                                        "total_stops": r["total_stops"],
+                                        "elapsed_sim_s": r["elapsed_sim_s"],
+                                    }
+                                    for r in runs
+                                ],
                             }
                         )
                         await send_current_frame()
-                    except Exception as exc:
-                        await websocket.send_json({"type": "error", "message": str(exc)})
+                    except (ValidationError, HTTPException, ValueError) as exc:
+                        detail = exc.detail if isinstance(exc, HTTPException) else str(exc)
+                        await websocket.send_json({"type": "error", "message": detail})
 
                 elif cmd == "play":
                     if runs and frame_idx >= max_frames - 1:
@@ -271,7 +304,7 @@ def create_app(configs_dir: Path = DEFAULT_CONFIGS_DIR) -> FastAPI:
                     await send_current_frame()
 
                 elif cmd == "speed":
-                    speed = max(0.5, min(40.0, float(msg.get("value", 4.0))))
+                    speed = max(0.5, min(40.0, float(msg.get("value", 5.0))))
                     await send_current_frame()
 
                 elif cmd == "reset":
